@@ -19,6 +19,7 @@ mod messaging;
 mod nats_publish_client;
 mod nats_subjects;
 mod subscriber;
+mod trace_propagation;
 
 pub use ceremony_event_transport::NatsCeremonyEventTransport;
 pub use ceremony_recovery_subscriber::NatsCeremonyRecoverySubscriber;
