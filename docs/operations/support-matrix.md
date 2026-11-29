@@ -54,7 +54,7 @@ published, on every surface.
 |:--|:--|
 | Rust | `Cargo.toml` MSRV 1.97; `rust-toolchain.toml` pins 1.97.1; use the committed lockfile |
 | Plugin targets | Linux x86_64/arm64, macOS arm64, Windows x86_64; release assets and installer select exact target |
-| Image | Pinned digest preferred; release tags only after successful publication; `latest` requires the chart's development override |
+| Image | `ghcr.io/underpass-ai/made` is a multi-arch index for `linux/amd64` and `linux/arm64`, each built natively, from the first release after v0.12.0 (v0.12.0 and earlier: `linux/amd64` only); pinned digest preferred; release tags only after successful publication; `latest` requires the chart's development override |
 | Chart | `charts/made`; explicit version for OCI installs; Kubernetes floor in `Chart.yaml` |
 | Ceremony persistence | Explicit SQLite for one process, or shared Postgres streams, snapshots, publications, cursors, session memory and execution receipts; published definitions are required for rehydration |
 | Council persistence | Explicit SQLite composition persists councils, agents, contracts, deliberations, statistics and their independent journal; the default builder remains in-memory; the service uses the same Postgres pool when configured |

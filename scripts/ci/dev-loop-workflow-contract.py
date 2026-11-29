@@ -691,6 +691,41 @@ def validate(sources: dict[str, str]) -> list[str]:
             failures.append("publish cache is no longer isolated by image and arch")
         if "!startsWith(github.ref, 'refs/tags/v')" not in publish:
             failures.append("release tags can rebuild mutable image bytes")
+        # --- #298: every image is built natively for amd64 and arm64 -----
+        if "        runner: [ubuntu-24.04, ubuntu-24.04-arm]" not in publish:
+            failures.append("image publication lost a native architecture lane")
+        if "    runs-on: ${{ matrix.runner }}" not in publish:
+            failures.append("image lanes no longer run on their architecture's runner")
+        if "push-by-digest=true" not in publish:
+            failures.append("image lanes no longer push by digest")
+        if "tags: ${{ steps.meta.outputs.tags }}" in publish:
+            failures.append("an image lane tags one architecture before the index exists")
+        if "upload-artifact@" not in publish:
+            failures.append("image lanes no longer hand their digest to the manifest job")
+
+    if "setup-qemu-action" in distribution:
+        failures.append(f"{PUBLISH_DISTRIBUTION} emulates an architecture with QEMU")
+
+    manifest = job_block(distribution, "publish-image-manifest")
+    if manifest is None:
+        failures.append(f"{PUBLISH_DISTRIBUTION} lost the multi-arch manifest job")
+    else:
+        if needs_list(manifest) != ["publish-image"]:
+            failures.append("multi-arch manifest job no longer waits for the image lanes")
+        if "      fail-fast: false" not in manifest:
+            failures.append("multi-arch manifest job lost independent image failures")
+        for _, _, image, *_ in image_contract:
+            if f"            image: {image}\n" not in manifest:
+                failures.append(f"multi-arch manifest job lost image {image}")
+        for proof in (
+            'if [[ ${#digests[@]} -ne 2 ]]; then',
+            "PLATFORMS: linux/amd64,linux/arm64",
+            'docker buildx imagetools create --dry-run "${arguments[@]}" "${sources[@]}"',
+            'docker buildx imagetools create "${arguments[@]}" "${sources[@]}"',
+            '--ref "${IMAGE}:sha-${GITHUB_SHA:0:7}"',
+        ):
+            if proof not in manifest:
+                failures.append(f"multi-arch manifest job lost proof: {proof}")
 
     if distribution_preflight is None:
         failures.append(f"{PUBLISH_DISTRIBUTION} lost release preflight")
@@ -1006,6 +1041,34 @@ MUTATIONS: dict[str, tuple[str, str, str]] = {
         PUBLISH_DISTRIBUTION,
         "elif grep -Eqi 'not found|manifest unknown|404' <<<\"${target_probe}\"; then",
         "else",
+    ),
+    "an image publishes amd64 only": (
+        PUBLISH_DISTRIBUTION,
+        "runner: [ubuntu-24.04, ubuntu-24.04-arm]",
+        "runner: [ubuntu-24.04]",
+    ),
+    "an image lane tags one architecture": (
+        PUBLISH_DISTRIBUTION,
+        "          labels: ${{ steps.meta.outputs.labels }}\n",
+        "          tags: ${{ steps.meta.outputs.tags }}\n"
+        "          labels: ${{ steps.meta.outputs.labels }}\n",
+    ),
+    "the arm64 image is emulated": (
+        PUBLISH_DISTRIBUTION,
+        "      - name: Set up Docker Buildx\n",
+        "      - name: Set up QEMU\n"
+        "        uses: docker/setup-qemu-action@v3\n\n"
+        "      - name: Set up Docker Buildx\n",
+    ),
+    "a half-built image gets a tag": (
+        PUBLISH_DISTRIBUTION,
+        "if [[ ${#digests[@]} -ne 2 ]]; then",
+        "if [[ ${#digests[@]} -lt 1 ]]; then",
+    ),
+    "the index stops proving arm64": (
+        PUBLISH_DISTRIBUTION,
+        "PLATFORMS: linux/amd64,linux/arm64",
+        "PLATFORMS: linux/amd64",
     ),
     "plugin assets become clobberable": (
         PLUGIN_PACKAGE,
