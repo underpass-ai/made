@@ -356,6 +356,51 @@ for marker in "${runtime_markers[@]}"; do
   fi
 done
 
+# --- OTLP chart values: endpoint alone renders only MADE_OTLP_ENDPOINT; with
+# a TLS Secret it also mounts the client files; a Secret without endpoint fails.
+OTLP_OUT="${TMP_DIR}/made-helm-otlp.yaml"
+OTLP_ERR="${TMP_DIR}/made-helm-otlp.err"
+helm template made "${CHART_PATH}" "${AUTH_ARGS[@]}" "${LOCAL_STORE_ARGS[@]}" \
+  --set image.tag=v0 \
+  --set observability.otlp.endpoint=https://otel-collector:4317 \
+  > "${OTLP_OUT}"
+grep -qF -- 'name: MADE_OTLP_ENDPOINT' "${OTLP_OUT}"
+if grep -qF -- 'MADE_OTLP_TLS_CA_PATH' "${OTLP_OUT}"; then
+  echo "otlp endpoint without TLS secret must not render MADE_OTLP_TLS_*" >&2
+  exit 1
+fi
+helm template made "${CHART_PATH}" "${AUTH_ARGS[@]}" "${LOCAL_STORE_ARGS[@]}" \
+  --set image.tag=v0 \
+  --set observability.otlp.endpoint=https://otel-collector:4317 \
+  --set observability.otlp.tls.existingSecret=made-otlp-client-tls \
+  --set observability.otlp.tls.domainName=otel-collector \
+  > "${OTLP_OUT}"
+for marker in \
+  'name: MADE_OTLP_ENDPOINT' \
+  'value: "https://otel-collector:4317"' \
+  'name: MADE_OTLP_TLS_CA_PATH' \
+  'value: "/etc/made/otlp-tls/ca.crt"' \
+  'name: MADE_OTLP_TLS_CERT_PATH' \
+  'name: MADE_OTLP_TLS_KEY_PATH' \
+  'name: MADE_OTLP_TLS_DOMAIN_NAME' \
+  'value: "otel-collector"' \
+  'name: otlp-tls' \
+  'secretName: "made-otlp-client-tls"' \
+  'mountPath: /etc/made/otlp-tls'; do
+  if ! grep -qF -- "${marker}" "${OTLP_OUT}"; then
+    echo "otlp chart manifest missing required marker: ${marker}" >&2
+    exit 1
+  fi
+done
+if helm template made "${CHART_PATH}" "${AUTH_ARGS[@]}" "${LOCAL_STORE_ARGS[@]}" \
+  --set image.tag=v0 \
+  --set observability.otlp.tls.existingSecret=made-otlp-client-tls \
+  > /dev/null 2>"${OTLP_ERR}"; then
+  echo "otlp tls secret without endpoint unexpectedly rendered" >&2
+  exit 1
+fi
+grep -q "observability.otlp.tls.existingSecret is set but" "${OTLP_ERR}"
+
 # --- Gate 7: Postgres secret profile. Persistence must be sourced
 # through valueFrom.secretKeyRef, not through a literal DSN in the
 # rendered Deployment.

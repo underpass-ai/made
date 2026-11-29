@@ -75,6 +75,11 @@ spec:
       {{- fail "executor.runtime.tls.mode != disabled but executor.runtime.tls.existingSecret is empty; provide a secret with ca.crt (plus tls.crt + tls.key for mutual)" }}
       {{- end }}
       {{- $runtimeTlsMounted := and (eq $executorKind "runtime") (ne $runtimeTlsMode "disabled") }}
+      {{- $otlp := .Values.observability.otlp }}
+      {{- if and $otlp.tls.existingSecret (not $otlp.endpoint) }}
+      {{- fail "observability.otlp.tls.existingSecret is set but observability.otlp.endpoint is empty; set the collector endpoint or clear the secret" }}
+      {{- end }}
+      {{- $otlpTlsMounted := and $otlp.endpoint $otlp.tls.existingSecret }}
       {{- /*
         LLM-judge fail-fast guard. The judge (MADE_JUDGE_ENABLED) reuses the
         vLLM endpoint/model and the binary fails fast — crash-looping the pod —
@@ -93,7 +98,7 @@ spec:
       {{- fail "MADE_JUDGE_ENABLED is set but providerEnv lacks MADE_VLLM_ENDPOINT/MADE_VLLM_MODEL; the judge fails fast without them. Add both to providerEnv, or supply them via providerEnvFrom." }}
       {{- end }}
       {{- end }}
-      {{- if or .Values.persistence.ceremonies.enabled .Values.persistence.artifacts.enabled .Values.tmpVolume.enabled (ne $tlsMode "none") $runtimeTlsMounted .Values.authorization.principals.existingSecret }}
+      {{- if or .Values.persistence.ceremonies.enabled .Values.persistence.artifacts.enabled .Values.tmpVolume.enabled (ne $tlsMode "none") $runtimeTlsMounted $otlpTlsMounted .Values.authorization.principals.existingSecret }}
       volumes:
         {{- if .Values.persistence.ceremonies.enabled }}
         - name: ceremonies
@@ -133,6 +138,12 @@ spec:
             secretName: {{ .Values.executor.runtime.tls.existingSecret | quote }}
             defaultMode: 0440
         {{- end }}
+        {{- if $otlpTlsMounted }}
+        - name: otlp-tls
+          secret:
+            secretName: {{ $otlp.tls.existingSecret | quote }}
+            defaultMode: 0440
+        {{- end }}
       {{- end }}
       containers:
         - name: made
@@ -140,7 +151,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-          {{- if or .Values.persistence.ceremonies.enabled .Values.persistence.artifacts.enabled .Values.tmpVolume.enabled (ne $tlsMode "none") $runtimeTlsMounted .Values.authorization.principals.existingSecret }}
+          {{- if or .Values.persistence.ceremonies.enabled .Values.persistence.artifacts.enabled .Values.tmpVolume.enabled (ne $tlsMode "none") $runtimeTlsMounted $otlpTlsMounted .Values.authorization.principals.existingSecret }}
           volumeMounts:
             {{- if .Values.persistence.ceremonies.enabled }}
             - name: ceremonies
@@ -165,6 +176,11 @@ spec:
             {{- if $runtimeTlsMounted }}
             - name: runtime-tls
               mountPath: /etc/made/runtime-tls
+              readOnly: true
+            {{- end }}
+            {{- if $otlpTlsMounted }}
+            - name: otlp-tls
+              mountPath: /etc/made/otlp-tls
               readOnly: true
             {{- end }}
           {{- end }}
@@ -282,6 +298,22 @@ spec:
               value: {{ .Values.persistence.postgres.url | quote }}
             {{- else }}
             {{- fail "persistence.postgres.enabled=true requires either persistence.postgres.url or persistence.postgres.urlFromSecret.{name,key}" }}
+            {{- end }}
+            {{- end }}
+            {{- if $otlp.endpoint }}
+            - name: MADE_OTLP_ENDPOINT
+              value: {{ $otlp.endpoint | quote }}
+            {{- if $otlpTlsMounted }}
+            - name: MADE_OTLP_TLS_CA_PATH
+              value: "/etc/made/otlp-tls/ca.crt"
+            - name: MADE_OTLP_TLS_CERT_PATH
+              value: "/etc/made/otlp-tls/tls.crt"
+            - name: MADE_OTLP_TLS_KEY_PATH
+              value: "/etc/made/otlp-tls/tls.key"
+            {{- with $otlp.tls.domainName }}
+            - name: MADE_OTLP_TLS_DOMAIN_NAME
+              value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- with .Values.providerEnv }}

@@ -10,6 +10,7 @@ compositions share the ceremony engine but expose different council surfaces.
 - [Host activation](host-activation.md): configure the command that wakes a bound host.
 - [Evidence bundles](evidence-bundles.md): export a signed journal and verify it without the store.
 - [Observability](observability-runbook.md): health, metrics, traces and event evidence.
+- [OpenTelemetry](opentelemetry.md): export traces over OTLP, chart values and NATS propagation.
 - [Consumer smoke](consumer-smoke.md): test the public service boundary.
 - [Compose smoke](compose-e2e.md): local service integration.
 - [Capability verification](capability-verification.md): distinguish source and running build.

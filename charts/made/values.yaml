@@ -128,6 +128,21 @@ ceremonySearch:
 providerEnv: []
 providerEnvFrom: []
 
+# Trace export. Empty endpoint renders nothing: no MADE_OTLP_* variable, no
+# volume, and the service writes only JSON logs to stdout. The official image
+# is built with the `otel` feature. Only traces use OTLP (gRPC); metrics stay
+# on /metrics. See docs/operations/opentelemetry.md.
+observability:
+  otlp:
+    # OTLP/gRPC collector URL, e.g. https://otel-collector.observability:4317
+    endpoint: ""
+    tls:
+      # Existing Secret with ca.crt, tls.crt and tls.key (client mTLS). It is
+      # mounted read-only at /etc/made/otlp-tls. Empty = no client TLS files.
+      existingSecret: ""
+      # Optional server name to verify when it differs from the endpoint host.
+      domainName: ""
+
 messaging:
   nats:
     enabled: true
