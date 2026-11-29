@@ -16,7 +16,7 @@ async fn main() -> Result<()> {
     // Keep the guard alive through the process lifetime. Dropping it
     // on shutdown flushes the OTLP exporter (under the `otel`
     // feature) so no in-flight spans are lost.
-    let _telemetry = made::init_tracing()?;
+    let telemetry = made::init_tracing()?;
 
     tracing::info!(
         service = "made",
@@ -24,6 +24,6 @@ async fn main() -> Result<()> {
         "starting"
     );
 
-    let app = made::compose().await?;
+    let app = made::compose_with_otlp_export(telemetry.otlp_export_metrics()).await?;
     made::serve(app).await
 }

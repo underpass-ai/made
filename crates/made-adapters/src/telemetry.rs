@@ -6,18 +6,38 @@ use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_otlp::{WithExportConfig as _, WithTonicConfig as _};
 use opentelemetry_sdk::{propagation::TraceContextPropagator, trace::SdkTracerProvider, Resource};
 use opentelemetry_semantic_conventions as sc;
+use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::fmt::MakeWriter;
-use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
+use tracing_subscriber::{
+    fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Layer as _,
+};
+
+use crate::metrics::OtlpExportMetrics;
+use observed_span_exporter::ObservedSpanExporter;
+
+mod export_failure_warning;
+mod observed_span_exporter;
 
 /// Owns the tracer provider so process shutdown flushes buffered spans.
 #[must_use]
 pub struct TelemetryGuard {
     provider: Option<SdkTracerProvider>,
+    export_metrics: Option<OtlpExportMetrics>,
 }
 
 impl TelemetryGuard {
     fn noop() -> Self {
-        Self { provider: None }
+        Self {
+            provider: None,
+            export_metrics: None,
+        }
+    }
+
+    /// Failure counters of the wired OTLP exporter, for the composition
+    /// root to expose on `/metrics`. `None` without `MADE_OTLP_ENDPOINT`.
+    #[must_use]
+    pub fn otlp_export_metrics(&self) -> Option<&OtlpExportMetrics> {
+        self.export_metrics.as_ref()
     }
 }
 
@@ -68,7 +88,8 @@ where
     } else {
         false
     };
-    let exporter = exporter_builder.build()?;
+    let export_metrics = OtlpExportMetrics::new()?;
+    let exporter = ObservedSpanExporter::new(exporter_builder.build()?, export_metrics.clone());
     let provider = SdkTracerProvider::builder()
         .with_batch_exporter(exporter)
         .with_resource(
@@ -83,7 +104,8 @@ where
     global::set_tracer_provider(provider.clone());
     let otel_layer = tracing_opentelemetry::layer()
         .with_tracer(provider.tracer(service_name))
-        .with_context_activation(false);
+        .with_context_activation(false)
+        .with_filter(filter_fn(|metadata| exports_as_span(metadata.target())));
     tracing_subscriber::registry()
         .with(filter)
         .with(fmt_layer)
@@ -92,7 +114,16 @@ where
     tracing::info!(endpoint, mtls, "otlp exporter wired");
     Ok(TelemetryGuard {
         provider: Some(provider),
+        export_metrics: Some(export_metrics),
     })
+}
+
+/// Whether spans and events from `target` may reach the OpenTelemetry
+/// layer. The SDK's, the OTLP exporter's and MADE's own exporter
+/// diagnostics stay in the log: recorded as span data they would be
+/// shipped by the exporter they are complaining about.
+fn exports_as_span(target: &str) -> bool {
+    !(target.starts_with("opentelemetry") || target.starts_with(module_path!()))
 }
 
 fn otlp_client_tls_from_env(
@@ -123,4 +154,33 @@ fn read_env(name: &str) -> Option<String> {
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exports_as_span;
+
+    #[test]
+    fn exporter_diagnostics_never_become_span_data() {
+        for target in [
+            "opentelemetry",
+            "opentelemetry_sdk",
+            "opentelemetry-otlp",
+            "made_adapters::telemetry",
+            "made_adapters::telemetry::observed_span_exporter",
+        ] {
+            assert!(!exports_as_span(target), "{target}");
+        }
+    }
+
+    #[test]
+    fn application_spans_still_reach_the_exporter() {
+        for target in [
+            "made",
+            "made_app::usecases::deliberate",
+            "made_adapters::nats",
+        ] {
+            assert!(exports_as_span(target), "{target}");
+        }
+    }
 }

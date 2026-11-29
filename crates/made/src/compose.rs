@@ -5,7 +5,7 @@ use std::sync::Arc;
 use made_adapters::agents::DispatchingAgentFactory;
 use made_adapters::clock::SystemClock;
 use made_adapters::config::EnvConfiguration;
-use made_adapters::metrics::PrometheusMetricsRecorder;
+use made_adapters::metrics::{OtlpExportMetrics, PrometheusMetricsRecorder};
 use made_adapters::progress::CeremonyProgressNotifier;
 
 use made_app::services::AutoDispatchService;
@@ -53,12 +53,24 @@ mod validators;
 /// Wire configured adapters and in-memory defaults into the runnable application.
 /// Explicit environment settings select richer persistence, messaging, execution,
 /// and seed adapters; omitted integrations retain their documented defaults.
-#[allow(clippy::too_many_lines)]
 pub async fn compose() -> Result<Application, ComposeError> {
+    compose_with_otlp_export(None).await
+}
+
+/// [`compose`], also exposing the OTLP exporter's failure counters on
+/// `/metrics` when telemetry wired one (see
+/// [`TelemetryGuard::otlp_export_metrics`](crate::TelemetryGuard::otlp_export_metrics)).
+#[allow(clippy::too_many_lines)]
+pub async fn compose_with_otlp_export(
+    otlp_export: Option<&OtlpExportMetrics>,
+) -> Result<Application, ComposeError> {
     let service_config = EnvConfiguration::new().load()?;
 
     let clock = Arc::new(SystemClock::new());
     let metrics_recorder = Arc::new(PrometheusMetricsRecorder::new()?);
+    if let Some(otlp_export) = otlp_export {
+        metrics_recorder.register_otlp_export(otlp_export)?;
+    }
     let mut validators = validators::wire(metrics_recorder.clone())?;
     // An optional LLM judge joins validators so its verdict drives ranking.
     let scoring: Arc<dyn ScoringPort> = scoring::wire(&mut validators, metrics_recorder.clone())?;

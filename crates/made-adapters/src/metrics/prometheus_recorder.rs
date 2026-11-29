@@ -326,6 +326,22 @@ impl PrometheusMetricsRecorder {
         })
     }
 
+    /// Expose the OTLP exporter's failure counters on this registry.
+    ///
+    /// Called once by the composition root when `MADE_OTLP_ENDPOINT`
+    /// wired an exporter; without one the families never appear.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`DomainError::InvariantViolated`] if the counters are
+    /// already registered here.
+    pub fn register_otlp_export(
+        &self,
+        metrics: &super::OtlpExportMetrics,
+    ) -> Result<(), DomainError> {
+        metrics.register(&self.registry)
+    }
+
     /// Render Prometheus text from the same snapshot exposed through the
     /// read port.
     pub fn render(&self) -> Result<String, DomainError> {
@@ -895,5 +911,22 @@ mod tests {
         assert!(text.contains("made_deliberation_duration_seconds_sum{specialty=\"reviewer\"} 2.5"));
         assert!(text.contains("made_deliberation_winner_score_sum{specialty=\"reviewer\"} 0.75"));
         assert!(text.contains("made_deliberation_winner_score_count{specialty=\"reviewer\"} 1"));
+    }
+
+    #[test]
+    fn otlp_export_counters_appear_only_once_registered() {
+        let recorder = PrometheusMetricsRecorder::new().unwrap();
+        assert!(!recorder.render().unwrap().contains("made_otel_"));
+
+        let otlp = crate::metrics::OtlpExportMetrics::new().unwrap();
+        recorder.register_otlp_export(&otlp).unwrap();
+        let idle = recorder.render().unwrap();
+        assert!(idle.contains("made_otel_export_failures_total 0"));
+        assert!(idle.contains("made_otel_spans_dropped_total 0"));
+
+        otlp.record_failed_export(4);
+        let text = recorder.render().unwrap();
+        assert!(text.contains("made_otel_export_failures_total 1"));
+        assert!(text.contains("made_otel_spans_dropped_total 4"));
     }
 }
