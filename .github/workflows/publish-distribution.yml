@@ -223,16 +223,27 @@ jobs:
           path: tests/e2e/compose.log
           if-no-files-found: ignore
 
+  # One native build per image and architecture: amd64 on `ubuntu-24.04`,
+  # arm64 on `ubuntu-24.04-arm`, never QEMU. Each lane pushes by digest
+  # only; `publish-image-manifest` joins the two digests and tags them.
   publish-image:
-    name: publish-image (${{ matrix.name }})
+    name: publish-image (${{ matrix.name }}, ${{ matrix.platform }})
     needs: [release-preflight, compose-smoke]
     if: ${{ !cancelled() && needs.release-preflight.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.compose-smoke.result) && !startsWith(github.ref, 'refs/tags/v') && (github.event_name != 'workflow_dispatch' || inputs.publish_after_smoke) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
+        name: [made, e2e-runner, stub-runtime, stub-llm]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        # The rows below extend the base combinations by `name` and by
+        # `runner`; none overwrites a base value, so there are 4 x 2 lanes.
         include:
+          - runner: ubuntu-24.04
+            platform: linux/amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux/arm64
           - name: made
             image: ghcr.io/underpass-ai/made
             dockerfile: ./Dockerfile
@@ -270,6 +281,9 @@ jobs:
           username: ${{ secrets.GHCR_USERNAME != '' && secrets.GHCR_USERNAME || github.actor }}
           password: ${{ secrets.GHCR_TOKEN != '' && secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
 
+      # Same tags as the manifest job, so both architectures carry the same
+      # OCI labels (revision, version, source); only the manifest job
+      # writes the tags themselves.
       - name: Extract image metadata
         id: meta
         uses: docker/metadata-action@c1e51972afc2121e065aed6d45c65596fe445f3f
@@ -280,16 +294,155 @@ jobs:
             type=ref,event=branch
             type=sha,format=short,prefix=sha-
 
-      - name: Build and push image
+      # Native build for the runner's own architecture: no `platforms:`
+      # and no QEMU. Pushed by digest only; buildx still attaches its
+      # default provenance attestation to the per-arch index.
+      - name: Build and push image by digest
+        id: build
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
         with:
           context: .
           file: ${{ matrix.dockerfile }}
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=compose-smoke-${{ matrix.cache_key }}-${{ runner.arch }}-v1
           cache-to: type=gha,mode=max,scope=compose-smoke-${{ matrix.cache_key }}-${{ runner.arch }}-v1
+
+      - name: Prove the digest is one native platform
+        env:
+          IMAGE: ${{ matrix.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          python3 scripts/ci/image-platforms.py --self-test
+          python3 scripts/ci/image-platforms.py --expect "${PLATFORM}" --ref "${IMAGE}@${DIGEST}"
+
+      # The compose smoke runs on amd64 only; this proves the arm64 service
+      # binary loads and runs on its own architecture. `made` with an
+      # unknown command exits non-zero after printing its own error.
+      - name: Run the service binary natively
+        if: matrix.name == 'made'
+        env:
+          IMAGE: ${{ matrix.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set +e
+          output="$(docker run --rm "${IMAGE}@${DIGEST}" architecture-probe 2>&1)"
+          set -e
+          echo "${output}"
+          grep -q 'unknown command `architecture-probe`' <<<"${output}"
+
+      - name: Record the digest for the manifest job
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/digests"
+          touch "${RUNNER_TEMP}/digests/${DIGEST#sha256:}"
+
+      - name: Upload the digest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: digests-${{ matrix.name }}-${{ runner.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  # Joins the two native digests of each image into one multi-arch index
+  # and writes the tags. A lane that failed leaves its image with one
+  # digest, and this job refuses to tag it: an image is published for both
+  # architectures or not at all. Runs after a partly failed build matrix so
+  # the images whose lanes succeeded still get their tags.
+  publish-image-manifest:
+    name: publish-image-manifest (${{ matrix.name }})
+    needs: [publish-image]
+    if: ${{ !cancelled() && contains(fromJSON('["success","failure"]'), needs.publish-image.result) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: made
+            image: ghcr.io/underpass-ai/made
+            floating_tag: latest
+          - name: e2e-runner
+            image: ghcr.io/underpass-ai/made-e2e-runner
+            floating_tag: e2e-latest
+          - name: stub-runtime
+            image: ghcr.io/underpass-ai/made-e2e-stub-runtime
+            floating_tag: e2e-latest
+          - name: stub-llm
+            image: ghcr.io/underpass-ai/made-e2e-stub-llm
+            floating_tag: e2e-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout verification code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      - name: Collect the per-architecture digests
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: digests-${{ matrix.name }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@988b5a0280414f521da01fcc63a27aeeb4b104db
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567
+        with:
+          registry: ghcr.io
+          username: ${{ secrets.GHCR_USERNAME != '' && secrets.GHCR_USERNAME || github.actor }}
+          password: ${{ secrets.GHCR_TOKEN != '' && secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@c1e51972afc2121e065aed6d45c65596fe445f3f
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
+        with:
+          images: ${{ matrix.image }}
+          tags: |
+            type=raw,value=${{ matrix.floating_tag }},enable={{is_default_branch}}
+            type=ref,event=branch
+            type=sha,format=short,prefix=sha-
+
+      - name: Create and verify the multi-arch index
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.image }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          ANNOTATIONS: ${{ steps.meta.outputs.annotations }}
+          PLATFORMS: linux/amd64,linux/arm64
+        run: |
+          shopt -s nullglob
+          digests=("${RUNNER_TEMP}"/digests/*)
+          if [[ ${#digests[@]} -ne 2 ]]; then
+            echo "error: ${IMAGE} has ${#digests[@]} architecture digests, expected 2" >&2
+            exit 1
+          fi
+          sources=()
+          for digest in "${digests[@]}"; do
+            sources+=("${IMAGE}@sha256:$(basename "${digest}")")
+          done
+          arguments=()
+          while IFS= read -r tag; do
+            [[ -n "${tag}" ]] && arguments+=(--tag "${tag}")
+          done <<<"${TAGS}"
+          while IFS= read -r annotation; do
+            [[ -n "${annotation}" ]] && arguments+=(--annotation "${annotation}")
+          done <<<"${ANNOTATIONS}"
+
+          # Prove the index before any tag moves, then prove what landed.
+          docker buildx imagetools create --dry-run "${arguments[@]}" "${sources[@]}" \
+            | python3 scripts/ci/image-platforms.py --expect "${PLATFORMS}"
+          docker buildx imagetools create "${arguments[@]}" "${sources[@]}"
+          python3 scripts/ci/image-platforms.py --expect "${PLATFORMS}" \
+            --ref "${IMAGE}:sha-${GITHUB_SHA:0:7}"
 
   promote-release-image:
     name: promote-release-image (${{ matrix.name }})
