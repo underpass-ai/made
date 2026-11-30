@@ -5,7 +5,7 @@ use std::sync::Arc;
 use made_adapters::agents::DispatchingAgentFactory;
 use made_adapters::clock::SystemClock;
 use made_adapters::config::EnvConfiguration;
-use made_adapters::metrics::PrometheusMetricsRecorder;
+use made_adapters::metrics::{OtlpExportMetrics, PrometheusMetricsRecorder};
 use made_adapters::progress::CeremonyProgressNotifier;
 
 use made_app::services::AutoDispatchService;
@@ -51,14 +51,14 @@ mod scoring;
 mod validators;
 
 /// Wire configured adapters and in-memory defaults into the runnable application.
-/// Explicit environment settings select richer persistence, messaging, execution,
-/// and seed adapters; omitted integrations retain their documented defaults.
+/// Explicit settings select richer persistence, messaging, execution and seed
+/// adapters, omitted ones keep their defaults; `otlp` exposes exporter failures.
 #[allow(clippy::too_many_lines)]
-pub async fn compose() -> Result<Application, ComposeError> {
+pub async fn compose(otlp: Option<&OtlpExportMetrics>) -> Result<Application, ComposeError> {
     let service_config = EnvConfiguration::new().load()?;
 
     let clock = Arc::new(SystemClock::new());
-    let metrics_recorder = Arc::new(PrometheusMetricsRecorder::new()?);
+    let metrics_recorder = Arc::new(PrometheusMetricsRecorder::with_otlp_export(otlp)?);
     let mut validators = validators::wire(metrics_recorder.clone())?;
     // An optional LLM judge joins validators so its verdict drives ranking.
     let scoring: Arc<dyn ScoringPort> = scoring::wire(&mut validators, metrics_recorder.clone())?;
@@ -471,7 +471,7 @@ mod tests {
         std::env::set_var("MADE_NATS_ENABLED", "false");
         let _authorization = configure_test_authorization().await;
 
-        let app = compose().await.expect("compose should succeed");
+        let app = compose(None).await.expect("compose should succeed");
         assert!(!app.service_config.nats_enabled);
         assert!(app.nats_subscriber.is_none());
         // The gRPC service is wired and ready but no server has started.
@@ -558,7 +558,7 @@ mod tests {
         std::env::set_var("MADE_RUNTIME_GRPC_ENDPOINT", format!("http://{addr}"));
         let _authorization = configure_test_authorization().await;
 
-        let app = compose().await.expect("compose should succeed");
+        let app = compose(None).await.expect("compose should succeed");
         assert!(!app.service_config.nats_enabled);
         assert!(app.nats_subscriber.is_none());
 
