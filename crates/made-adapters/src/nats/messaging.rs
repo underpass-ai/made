@@ -14,10 +14,12 @@
 //! without the `otel` feature, the header is a freshly generated root.
 //!
 //! The `made` service publishes council events through its council
-//! outbox poller, which runs outside any span, and journal records store
-//! no trace. So in that host these headers are, today, always generated
-//! roots. Hosts that publish through this adapter inside the
-//! operation's span get the continued trace.
+//! outbox: each fact is sealed in the journal with the trace of the span
+//! that produced it, and the forwarder publishes it inside a
+//! `council.journal.forward` span parented on that trace. So the header
+//! continues the producer's trace and names a span the collector has.
+//! Records written before traces were kept are forwarded outside any span
+//! and get a generated header.
 //!
 //! The inbound subscriber in this crate reads the same header back and
 //! parents `nats.trigger.inbound` on it.

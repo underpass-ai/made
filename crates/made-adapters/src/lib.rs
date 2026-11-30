@@ -65,6 +65,7 @@ pub mod providers;
 #[cfg(feature = "runtime-grpc")]
 pub mod runtime;
 pub mod scoring;
+mod span_trace_context;
 #[cfg(feature = "otel")]
 pub mod telemetry;
 pub mod validators;

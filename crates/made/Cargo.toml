@@ -63,6 +63,10 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
+# The council forwarder's trace is asserted on exported span data.
+opentelemetry = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
+tracing-opentelemetry = { workspace = true }
 rcgen = { version = "0.13", features = ["pem"] }
 sha2 = { workspace = true }
 tower = { version = "0.4", features = ["util"] }

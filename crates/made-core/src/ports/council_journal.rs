@@ -2,7 +2,7 @@ use crate::entities::{CouncilJournalEvent, CouncilJournalRecord};
 use crate::error::DomainError;
 use crate::value_objects::{
     AuthorizationEvidence, CouncilJournalConsumer, CouncilJournalLease, CouncilJournalPageLimit,
-    CouncilJournalPosition, DurationMs,
+    CouncilJournalPosition, DurationMs, TraceContext,
 };
 use async_trait::async_trait;
 use time::OffsetDateTime;
@@ -28,6 +28,17 @@ pub trait CouncilJournalPort: Send + Sync {
                 reason: "council journal adapter cannot persist authorization evidence",
             });
         }
+        self.publish(event).await
+    }
+    /// Append a fact together with the trace it was produced in, so a later
+    /// forwarder can continue that trace. An adapter that cannot keep a trace
+    /// appends the fact without it: losing a trace never loses the fact.
+    async fn publish_traced(
+        &self,
+        event: CouncilJournalEvent,
+        trace: Option<TraceContext>,
+    ) -> Result<CouncilJournalRecord, DomainError> {
+        let _ = trace;
         self.publish(event).await
     }
     async fn read(
