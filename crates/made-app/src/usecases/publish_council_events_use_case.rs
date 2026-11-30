@@ -7,7 +7,7 @@ use made_core::value_objects::{
 };
 use std::sync::Arc;
 use tracing::Instrument as _;
-use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+use tracing_opentelemetry::{OpenTelemetrySpanExt as _, SetParentError};
 
 /// At-least-once forwarding of the five messaging facts. Configuration and
 /// snapshot facts advance this cursor without being invented as bus events.
@@ -131,8 +131,14 @@ fn forward_span(trace: Option<&TraceContext>) -> tracing::Span {
     };
     let span = tracing::info_span!("council.journal.forward", trace_id = trace.trace_id());
     if let Some(parent) = remote_parent(trace) {
-        if let Err(error) = span.set_parent(parent) {
-            tracing::debug!(error = ?error, "council forward span did not adopt its sealed trace");
+        // `LayerNotFound` and `SpanDisabled` mean there is no bridge or the
+        // span is filtered out: no OpenTelemetry trace to continue, and the
+        // transport falls back to a generated header.
+        if let Err(SetParentError::AlreadyStarted) = span.set_parent(parent) {
+            tracing::warn!(
+                "council forward span did not adopt its sealed trace; the fact will be \
+                 published in another trace"
+            );
         }
     }
     span
