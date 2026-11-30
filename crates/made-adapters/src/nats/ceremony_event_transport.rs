@@ -8,11 +8,15 @@ use made_core::ports::{CeremonyEventTransportPort, PositionedRecord};
 use crate::ceremony_event_wire::CeremonyEventWire;
 
 use super::nats_publish_client::NatsPublishClient;
+use super::trace_propagation::{ceremony_record_trace_context, traceparent_headers};
 use super::NatsSubjects;
 
 const DELIVERY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Publishes complete ceremony records on subjects grouped by event type.
+///
+/// Each record carries a W3C `traceparent` header in the trace the record
+/// was sealed under (see `trace_propagation::ceremony_record_trace_context`).
 #[derive(Clone)]
 pub struct NatsCeremonyEventTransport {
     client: Arc<dyn NatsPublishClient>,
@@ -52,12 +56,14 @@ impl CeremonyEventTransportPort for NatsCeremonyEventTransport {
             self.subjects.ceremony_prefix,
             record.record.event_type().as_str()
         );
+        let headers = traceparent_headers(&ceremony_record_trace_context(record.record.trace_id()));
         tokio::time::timeout(DELIVERY_DEADLINE, async {
-            self.client.publish(subject, payload).await.map_err(|()| {
-                DomainError::InvariantViolated {
+            self.client
+                .publish(subject, headers, payload)
+                .await
+                .map_err(|()| DomainError::InvariantViolated {
                     reason: "nats: ceremony event publish failed",
-                }
-            })?;
+                })?;
             // `publish` only queues a command in async-nats. `flush` waits
             // until the connection task has drained that client buffer to
             // its transport. In async-nats 0.50 it does not wait for a PONG,
@@ -79,6 +85,9 @@ impl CeremonyEventTransportPort for NatsCeremonyEventTransport {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    use async_nats::header::HeaderMap;
 
     use made_app::usecases::PublishCeremonyEventsUseCase;
     use made_core::entities::ceremony_events::CeremonyCompleted;
@@ -87,6 +96,7 @@ mod tests {
     use made_core::value_objects::{
         AuditActor, AuditActorKind, CeremonyEventConsumer, CeremonyEventPageLimit, CeremonyId,
         CeremonyName, CeremonyVersion, EventId, GlobalPosition, StateId, StreamVersion,
+        TraceContext,
     };
     use time::OffsetDateTime;
 
@@ -101,6 +111,7 @@ mod tests {
         flush_hangs: bool,
         publishes: AtomicUsize,
         flushes: AtomicUsize,
+        traceparents: Mutex<Vec<Option<String>>>,
     }
 
     impl ConfirmationClient {
@@ -110,6 +121,7 @@ mod tests {
                 flush_hangs: false,
                 publishes: AtomicUsize::new(0),
                 flushes: AtomicUsize::new(0),
+                traceparents: Mutex::new(Vec::new()),
             }
         }
 
@@ -119,14 +131,25 @@ mod tests {
                 flush_hangs: true,
                 publishes: AtomicUsize::new(0),
                 flushes: AtomicUsize::new(0),
+                traceparents: Mutex::new(Vec::new()),
             }
         }
     }
 
     #[async_trait]
     impl NatsPublishClient for ConfirmationClient {
-        async fn publish(&self, _subject: String, _payload: Vec<u8>) -> Result<(), ()> {
+        async fn publish(
+            &self,
+            _subject: String,
+            headers: HeaderMap,
+            _payload: Vec<u8>,
+        ) -> Result<(), ()> {
             self.publishes.fetch_add(1, Ordering::SeqCst);
+            self.traceparents.lock().unwrap().push(
+                headers
+                    .get(crate::nats::trace_propagation::TRACEPARENT_HEADER)
+                    .map(|value| value.as_str().to_owned()),
+            );
             Ok(())
         }
 
@@ -144,6 +167,10 @@ mod tests {
     }
 
     fn fact(ceremony_id: &CeremonyId) -> AuditFact {
+        fact_with_trace(ceremony_id, None)
+    }
+
+    fn fact_with_trace(ceremony_id: &CeremonyId, trace: Option<TraceContext>) -> AuditFact {
         AuditFact {
             event_id: EventId::new("flush-confirmation-event").unwrap(),
             event: CeremonyEvent::CeremonyCompleted(CeremonyCompleted {
@@ -157,8 +184,62 @@ mod tests {
             actor: AuditActor::new("test", AuditActorKind::Engine, None).unwrap(),
             correlation_id: None,
             causation_id: None,
-            trace: None,
+            trace,
         }
+    }
+
+    async fn delivered_traceparent(trace: Option<TraceContext>) -> String {
+        let ceremony_id = CeremonyId::new("traced-delivery").unwrap();
+        let events = Arc::new(InMemoryCeremonyEventStore::new());
+        events
+            .append(
+                &ceremony_id,
+                StreamVersion::EMPTY,
+                vec![fact_with_trace(&ceremony_id, trace)],
+            )
+            .await
+            .unwrap();
+        let client = Arc::new(ConfirmationClient::failing_flushes(0));
+        let transport = Arc::new(NatsCeremonyEventTransport::from_client(
+            client.clone(),
+            NatsSubjects::new("made", "made.trigger.>").unwrap(),
+        ));
+        let publisher = PublishCeremonyEventsUseCase::new(
+            events,
+            Arc::new(InMemoryCeremonyEventCursor::new()),
+            transport,
+            Arc::new(SystemClock::new()),
+        );
+        let consumer = CeremonyEventConsumer::new("traced-delivery").unwrap();
+
+        let round = publisher
+            .execute(&consumer, CeremonyEventPageLimit::new(1).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(round.delivered, 1);
+        let traceparents = client.traceparents.lock().unwrap();
+        traceparents[0]
+            .clone()
+            .expect("every ceremony record must carry a traceparent header")
+    }
+
+    #[tokio::test]
+    async fn a_traced_record_is_published_in_its_sealed_trace() {
+        let trace =
+            TraceContext::parse("00-11111111111111111111111111111111-2222222222222222-01").unwrap();
+
+        let header = delivered_traceparent(Some(trace)).await;
+
+        let published = TraceContext::parse(&header).unwrap();
+        assert_eq!(published.trace_id(), "11111111111111111111111111111111");
+    }
+
+    #[tokio::test]
+    async fn an_untraced_record_is_published_with_a_generated_traceparent() {
+        let header = delivered_traceparent(None).await;
+
+        assert!(TraceContext::parse(&header).is_ok());
     }
 
     #[tokio::test]

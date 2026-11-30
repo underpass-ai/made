@@ -4,6 +4,11 @@
 //! (default `made.trigger.>`), with envelope fields at the top
 //! level next to `kind`, `requested_specialties`, etc. The exact
 //! shape matches AsyncAPI's allOf composition.
+//!
+//! A valid inbound `traceparent` header makes `nats.trigger.inbound` a
+//! child of the producer's span (with the `otel` feature), so the
+//! deliberation exports into the producer's trace. A malformed header is
+//! logged and ignored; the message is still handled, in a new trace.
 
 use std::sync::Arc;
 
@@ -14,9 +19,9 @@ use made_core::error::DomainError;
 use made_core::events::TriggerEvent;
 use made_core::value_objects::TraceContext;
 use tokio::task::JoinHandle;
-use tracing::{error, info, warn};
+use tracing::{error, info, warn, Instrument as _};
 
-use super::messaging::TRACEPARENT_HEADER;
+use super::trace_propagation::{adopt_remote_parent, TRACEPARENT_HEADER};
 use super::NatsSubjects;
 
 /// Spawns a background task that consumes trigger events from NATS
@@ -91,7 +96,9 @@ impl NatsTriggerSubscriber {
         let handle = tokio::spawn(async move {
             while let Some(message) = subscription.next().await {
                 let trace = extract_traceparent(message.headers.as_ref());
-                handle_message(&dispatch, &message.payload, trace).await;
+                handle_message(&dispatch, &message.payload)
+                    .instrument(inbound_span(trace.as_ref()))
+                    .await;
             }
             info!("nats trigger subscriber stream ended");
         });
@@ -116,23 +123,24 @@ fn extract_traceparent(headers: Option<&HeaderMap>) -> Option<TraceContext> {
     }
 }
 
-/// `trace_id` and `span_id` land on the span as fields when the
-/// inbound message carried a valid `traceparent`. Downstream log
-/// scrapers and OTel-aware collectors can correlate on those names.
-#[tracing::instrument(
-    name = "nats.trigger.inbound",
-    skip_all,
-    fields(
-        trace_id = trace.as_ref().map_or("", TraceContext::trace_id),
-        span_id = trace.as_ref().map_or("", TraceContext::span_id),
-    )
-)]
-async fn handle_message(
-    dispatch: &AutoDispatchService,
-    payload: &[u8],
-    trace: Option<TraceContext>,
-) {
-    let _ = trace; // value is recorded as span field by the attribute above.
+/// The span one inbound trigger is handled in.
+///
+/// With a valid `traceparent` the span is parented on that remote
+/// context, and the remote `trace_id` and parent `span_id` also land as
+/// span fields so log scrapers without OTel can correlate on them.
+fn inbound_span(trace: Option<&TraceContext>) -> tracing::Span {
+    let span = tracing::info_span!(
+        "nats.trigger.inbound",
+        trace_id = trace.map_or("", TraceContext::trace_id),
+        span_id = trace.map_or("", TraceContext::span_id),
+    );
+    if let Some(trace) = trace {
+        adopt_remote_parent(&span, trace);
+    }
+    span
+}
+
+async fn handle_message(dispatch: &AutoDispatchService, payload: &[u8]) {
     let trigger: TriggerEvent = match serde_json::from_slice(payload) {
         Ok(t) => t,
         Err(err) => {
@@ -196,5 +204,72 @@ mod tests {
         // keeps running with trace = None.
         let headers = header_map_with_traceparent("not-a-traceparent");
         assert!(extract_traceparent(Some(&headers)).is_none());
+    }
+
+    #[cfg(feature = "otel")]
+    mod with_bridge {
+        use opentelemetry::trace::TracerProvider as _;
+        use opentelemetry_sdk::trace::{
+            InMemorySpanExporter, SdkTracerProvider, SimpleSpanProcessor, SpanData,
+        };
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        use super::*;
+
+        /// Same bridge shape as production: context activation off.
+        fn install_bridge() -> (InMemorySpanExporter, tracing::subscriber::DefaultGuard) {
+            let exporter = InMemorySpanExporter::default();
+            let provider = SdkTracerProvider::builder()
+                .with_span_processor(SimpleSpanProcessor::new(exporter.clone()))
+                .build();
+            let subscriber = tracing_subscriber::registry().with(
+                tracing_opentelemetry::layer()
+                    .with_tracer(provider.tracer("nats-subscriber-tests"))
+                    .with_context_activation(false),
+            );
+            (exporter, tracing::subscriber::set_default(subscriber))
+        }
+
+        fn inbound(exporter: &InMemorySpanExporter) -> SpanData {
+            exporter
+                .get_finished_spans()
+                .unwrap()
+                .into_iter()
+                .find(|span| span.name == "nats.trigger.inbound")
+                .expect("nats.trigger.inbound must be exported")
+        }
+
+        #[tokio::test]
+        async fn a_valid_traceparent_parents_the_inbound_span_on_the_producer() {
+            let (exporter, _guard) = install_bridge();
+            let headers = header_map_with_traceparent(
+                "00-11111111111111111111111111111111-2222222222222222-01",
+            );
+            let trace = extract_traceparent(Some(&headers));
+
+            async { tracing::info_span!("auto_dispatch").in_scope(|| {}) }
+                .instrument(inbound_span(trace.as_ref()))
+                .await;
+
+            let span = inbound(&exporter);
+            assert_eq!(
+                format!("{:032x}", span.span_context.trace_id()),
+                "11111111111111111111111111111111"
+            );
+            assert_eq!(format!("{:016x}", span.parent_span_id), "2222222222222222");
+        }
+
+        #[tokio::test]
+        async fn an_invalid_traceparent_yields_a_root_inbound_span() {
+            let (exporter, _guard) = install_bridge();
+            let headers = header_map_with_traceparent("00-not-a-traceparent-01");
+            let trace = extract_traceparent(Some(&headers));
+            assert!(trace.is_none());
+
+            async {}.instrument(inbound_span(trace.as_ref())).await;
+
+            let span = inbound(&exporter);
+            assert_eq!(format!("{:016x}", span.parent_span_id), "0000000000000000");
+        }
     }
 }
