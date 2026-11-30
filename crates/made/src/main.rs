@@ -24,6 +24,6 @@ async fn main() -> Result<()> {
         "starting"
     );
 
-    let app = made::compose_with_otlp_export(telemetry.otlp_export_metrics()).await?;
+    let app = made::compose(telemetry.otlp_export_metrics()).await?;
     made::serve(app).await
 }

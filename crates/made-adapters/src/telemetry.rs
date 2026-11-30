@@ -16,6 +16,7 @@ use crate::metrics::OtlpExportMetrics;
 use observed_span_exporter::ObservedSpanExporter;
 
 mod export_failure_warning;
+mod failure_tally;
 mod observed_span_exporter;
 
 /// Owns the tracer provider so process shutdown flushes buffered spans.

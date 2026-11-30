@@ -11,6 +11,7 @@
 //! so a failing export never feeds the pipeline that is failing.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use opentelemetry_sdk::error::OTelSdkResult;
@@ -27,7 +28,7 @@ const WARNING_INTERVAL: Duration = Duration::from_mins(1);
 pub(super) struct ObservedSpanExporter<E> {
     inner: E,
     metrics: OtlpExportMetrics,
-    warning: ExportFailureWarning,
+    warning: Mutex<ExportFailureWarning>,
     failing: AtomicBool,
 }
 
@@ -36,7 +37,7 @@ impl<E> ObservedSpanExporter<E> {
         Self {
             inner,
             metrics,
-            warning: ExportFailureWarning::new(WARNING_INTERVAL),
+            warning: Mutex::new(ExportFailureWarning::new(WARNING_INTERVAL)),
             failing: AtomicBool::new(false),
         }
     }
@@ -64,7 +65,12 @@ impl<E: SpanExporter> SpanExporter for ObservedSpanExporter<E> {
             Err(error) => {
                 self.failing.store(true, Ordering::Relaxed);
                 self.metrics.record_failed_export(spans);
-                if let Some(tally) = self.warning.record(spans, Instant::now()) {
+                let due = self
+                    .warning
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .record(spans, Instant::now());
+                if let Some(tally) = due {
                     tracing::warn!(
                         error = %error,
                         failed_exports = tally.failed_exports,

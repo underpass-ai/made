@@ -342,6 +342,20 @@ impl PrometheusMetricsRecorder {
         metrics.register(&self.registry)
     }
 
+    /// [`new`](Self::new), plus the OTLP exporter's failure counters when
+    /// telemetry wired an exporter.
+    ///
+    /// # Errors
+    ///
+    /// As [`new`](Self::new) and [`register_otlp_export`](Self::register_otlp_export).
+    pub fn with_otlp_export(otlp: Option<&super::OtlpExportMetrics>) -> Result<Self, DomainError> {
+        let recorder = Self::new()?;
+        if let Some(otlp) = otlp {
+            recorder.register_otlp_export(otlp)?;
+        }
+        Ok(recorder)
+    }
+
     /// Render Prometheus text from the same snapshot exposed through the
     /// read port.
     pub fn render(&self) -> Result<String, DomainError> {
@@ -928,5 +942,14 @@ mod tests {
         let text = recorder.render().unwrap();
         assert!(text.contains("made_otel_export_failures_total 1"));
         assert!(text.contains("made_otel_spans_dropped_total 4"));
+
+        let without = PrometheusMetricsRecorder::with_otlp_export(None).unwrap();
+        assert!(!without.render().unwrap().contains("made_otel_"));
+        let fresh = crate::metrics::OtlpExportMetrics::new().unwrap();
+        let with = PrometheusMetricsRecorder::with_otlp_export(Some(&fresh)).unwrap();
+        assert!(with
+            .render()
+            .unwrap()
+            .contains("made_otel_export_failures_total 0"));
     }
 }

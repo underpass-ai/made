@@ -21,7 +21,7 @@ pub mod workers;
 
 pub use agentic_system_handles::AgenticSystemHandles;
 pub use application::Application;
-pub use compose::{compose, compose_with_otlp_export};
+pub use compose::compose;
 pub use compose_error::ComposeError;
 pub use health::{router as health_router, HealthState};
 pub use host_delivery_handles::HostDeliveryHandles;
