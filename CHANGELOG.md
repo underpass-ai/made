@@ -7,6 +7,11 @@ names, plans and some documentation errors. It is history, not current setup
 guidance. In particular, the plugin's data directory remains `underpass-made`
 even though the new catalogue identity is `made`.
 
+## 0.12.1 — 2026-11-30
+
+### Fixed
+- Fix container, OpenTelemetry, and NATS issues (#295–#298, #304).
+
 ## 0.12.0 — 2026-11-19
 
 This is a minor release, not a patch: `tonic` types are part of the API of
