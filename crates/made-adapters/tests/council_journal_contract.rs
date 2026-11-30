@@ -7,7 +7,7 @@ use made_core::ports::CouncilJournalPort;
 use made_core::value_objects::{
     AuthenticatedPrincipal, AuthenticationMethod, AuthorizationEvidence, AuthorizedOperation,
     CouncilJournalConsumer, CouncilJournalPageLimit, CouncilJournalPosition, DurationMs, EventId,
-    PrincipalId, PrincipalKind, TaskId,
+    PrincipalId, PrincipalKind, TaskId, TraceContext,
 };
 use time::macros::datetime;
 
@@ -151,4 +151,65 @@ async fn memory_and_sqlite_preserve_the_first_authorized_publication() {
         SqliteCouncilStore::open(directory.path().join("authorization.sqlite3")).unwrap(),
     ))
     .await;
+}
+
+const SEALED_TRACE: &str = "00-11111111111111111111111111111111-2222222222222222-01";
+
+async fn trace_conformance(journal: &dyn CouncilJournalPort) {
+    let trace = TraceContext::parse(SEALED_TRACE).unwrap();
+    let traced = journal
+        .publish_traced(
+            publication("traced-phase", "reviewing"),
+            Some(trace.clone()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(traced.trace(), Some(&trace));
+
+    // A replay under another trace returns the record as first sealed.
+    let other = TraceContext::generate();
+    assert_eq!(
+        journal
+            .publish_traced(publication("traced-phase", "reviewing"), Some(other))
+            .await
+            .unwrap(),
+        traced
+    );
+
+    let untraced = journal
+        .publish_traced(publication("untraced-phase", "reviewing"), None)
+        .await
+        .unwrap();
+    assert!(untraced.trace().is_none());
+    assert_eq!(
+        journal
+            .read(None, CouncilJournalPageLimit::default())
+            .await
+            .unwrap(),
+        vec![traced, untraced]
+    );
+}
+
+#[tokio::test]
+async fn memory_and_sqlite_keep_the_trace_a_fact_was_sealed_with() {
+    trace_conformance(&InMemoryCouncilJournal::new()).await;
+    let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let directory = tempfile::tempdir_in(scratch).unwrap();
+    let path = directory.path().join("trace.sqlite3");
+    trace_conformance(&SqliteCouncilJournal::new(
+        SqliteCouncilStore::open(&path).unwrap(),
+    ))
+    .await;
+    // Reopening reads the trace back from disk, not from a cache.
+    let reopened = SqliteCouncilJournal::new(SqliteCouncilStore::open(&path).unwrap());
+    let records = reopened
+        .read(None, CouncilJournalPageLimit::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        records[0].trace().map(TraceContext::to_header),
+        Some(SEALED_TRACE.to_owned())
+    );
+    assert!(records[1].trace().is_none());
 }

@@ -4,7 +4,7 @@ use super::SqliteCeremonyStore;
 use crate::engine::{Engine, Key, Table, WriteTx};
 use made_core::entities::{CouncilJournalEvent, CouncilJournalRecord};
 use made_core::error::DomainError;
-use made_core::value_objects::{AuthorizationEvidence, CouncilJournalPosition};
+use made_core::value_objects::{AuthorizationEvidence, CouncilJournalPosition, TraceContext};
 use serde::{de::DeserializeOwned, Serialize};
 use std::sync::Arc;
 
@@ -118,6 +118,17 @@ pub(super) fn append(
     event: CouncilJournalEvent,
     authorization: Option<AuthorizationEvidence>,
 ) -> Result<CouncilJournalRecord, DomainError> {
+    append_traced(tx, event, authorization, None)
+}
+
+/// [`append`], sealing the record with the trace its fact was produced in.
+/// A replayed publication keeps the record (and trace) it was first sealed with.
+pub(super) fn append_traced(
+    tx: &mut dyn WriteTx,
+    event: CouncilJournalEvent,
+    authorization: Option<AuthorizationEvidence>,
+    trace: Option<TraceContext>,
+) -> Result<CouncilJournalRecord, DomainError> {
     if let Some(id) = event.publication_id() {
         if let Some(bytes) = tx.get(Table::CouncilJournalIds, Key::Str(id.as_str()))? {
             let record: CouncilJournalRecord = decode(&bytes, "read council publication")?;
@@ -138,7 +149,8 @@ pub(super) fn append(
     let record = match authorization {
         Some(authorization) => CouncilJournalRecord::authorized(position, event, authorization),
         None => CouncilJournalRecord::new(position, event),
-    };
+    }
+    .with_trace(trace);
     let bytes = encode(&record, "write council record")?;
     tx.insert(
         Table::CouncilJournal,

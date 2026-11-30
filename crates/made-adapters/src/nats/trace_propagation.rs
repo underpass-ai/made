@@ -61,18 +61,14 @@ pub(super) fn traceparent_headers(trace: &TraceContext) -> HeaderMap {
     headers
 }
 
+pub(super) use crate::span_trace_context::current_span_trace_context;
+
 #[cfg(feature = "otel")]
-pub(super) use enabled::{adopt_remote_parent, current_span_trace_context};
+pub(super) use enabled::adopt_remote_parent;
 
 /// Without the OpenTelemetry bridge there is no parent to adopt.
 #[cfg(not(feature = "otel"))]
 pub(super) fn adopt_remote_parent(_span: &tracing::Span, _remote: &TraceContext) {}
-
-/// Without the OpenTelemetry bridge no span has a trace context.
-#[cfg(not(feature = "otel"))]
-pub(super) fn current_span_trace_context() -> Option<TraceContext> {
-    None
-}
 
 #[cfg(feature = "otel")]
 mod enabled {
@@ -108,22 +104,6 @@ mod enabled {
                  its own trace"
             ),
         }
-    }
-
-    /// The current `tracing` span's OpenTelemetry context, when it is valid.
-    pub(in crate::nats) fn current_span_trace_context() -> Option<TraceContext> {
-        let context = tracing::Span::current().context();
-        let span = context.span();
-        let span_context = span.span_context();
-        if !span_context.is_valid() {
-            return None;
-        }
-        TraceContext::new(
-            span_context.trace_id().to_string(),
-            span_context.span_id().to_string(),
-            format!("{:02x}", span_context.trace_flags().to_u8()),
-        )
-        .ok()
     }
 
     fn remote_span_context(remote: &TraceContext) -> Option<SpanContext> {

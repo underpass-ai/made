@@ -1,4 +1,4 @@
-use super::council_journal_store::{append, begin, load_cursor, ordinal, write_cursor};
+use super::council_journal_store::{append_traced, begin, load_cursor, ordinal, write_cursor};
 use super::error::{serde_to_domain, sqlx_to_domain};
 use super::PostgresPool;
 use async_trait::async_trait;
@@ -7,7 +7,7 @@ use made_core::error::DomainError;
 use made_core::ports::CouncilJournalPort;
 use made_core::value_objects::{
     AuthorizationEvidence, CouncilJournalConsumer, CouncilJournalLease, CouncilJournalLeaseId,
-    CouncilJournalPageLimit, CouncilJournalPosition, DurationMs,
+    CouncilJournalPageLimit, CouncilJournalPosition, DurationMs, TraceContext,
 };
 use serde_json::Value;
 use sqlx::Row;
@@ -21,6 +21,25 @@ impl PostgresCouncilJournal {
     #[must_use]
     pub fn new(pool: PostgresPool) -> Self {
         Self { pool }
+    }
+
+    async fn append(
+        &self,
+        event: CouncilJournalEvent,
+        authorization: Option<AuthorizationEvidence>,
+        trace: Option<TraceContext>,
+    ) -> Result<CouncilJournalRecord, DomainError> {
+        if event.publication_id().is_none() {
+            return Err(DomainError::InvariantViolated {
+                reason: "council publication requires an original event id",
+            });
+        }
+        let mut tx = begin(&self.pool).await?;
+        let record = append_traced(&mut tx, event, authorization, trace).await?;
+        tx.commit()
+            .await
+            .map_err(|e| sqlx_to_domain(e, "commit council publication"))?;
+        Ok(record)
     }
 }
 #[async_trait]
@@ -36,17 +55,14 @@ impl CouncilJournalPort for PostgresCouncilJournal {
         event: CouncilJournalEvent,
         authorization: Option<AuthorizationEvidence>,
     ) -> Result<CouncilJournalRecord, DomainError> {
-        if event.publication_id().is_none() {
-            return Err(DomainError::InvariantViolated {
-                reason: "council publication requires an original event id",
-            });
-        }
-        let mut tx = begin(&self.pool).await?;
-        let record = append(&mut tx, event, authorization).await?;
-        tx.commit()
-            .await
-            .map_err(|e| sqlx_to_domain(e, "commit council publication"))?;
-        Ok(record)
+        self.append(event, authorization, None).await
+    }
+    async fn publish_traced(
+        &self,
+        event: CouncilJournalEvent,
+        trace: Option<TraceContext>,
+    ) -> Result<CouncilJournalRecord, DomainError> {
+        self.append(event, None, trace).await
     }
     async fn read(
         &self,
