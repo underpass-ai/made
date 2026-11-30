@@ -67,13 +67,11 @@ where
     W: for<'writer> MakeWriter<'writer> + Send + Sync + 'static,
 {
     global::set_text_map_propagator(TraceContextPropagator::new());
-    let filter =
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_filter));
     let fmt_layer = fmt::layer().json().with_writer(writer);
 
     let Some(endpoint) = read_env("MADE_OTLP_ENDPOINT") else {
         tracing_subscriber::registry()
-            .with(filter)
+            .with(env_filter(default_filter, false))
             .with(fmt_layer)
             .init();
         return Ok(TelemetryGuard::noop());
@@ -102,20 +100,50 @@ where
         )
         .build();
     global::set_tracer_provider(provider.clone());
-    let otel_layer = tracing_opentelemetry::layer()
-        .with_tracer(provider.tracer(service_name))
-        .with_context_activation(false)
-        .with_filter(filter_fn(|metadata| exports_as_span(metadata.target())));
     tracing_subscriber::registry()
-        .with(filter)
+        .with(env_filter(default_filter, true))
         .with(fmt_layer)
-        .with(otel_layer)
+        .with(bridge_layer(provider.tracer(service_name)))
         .init();
     tracing::info!(endpoint, mtls, "otlp exporter wired");
     Ok(TelemetryGuard {
         provider: Some(provider),
         export_metrics: Some(export_metrics),
     })
+}
+
+/// `RUST_LOG` when set; otherwise the host's default directives. With an
+/// exporter wired, the defaults also let the exporter's health through
+/// (MADE's own export warnings and the SDK's errors), so a host whose
+/// default filter only names its own crates still hears that its spans
+/// are being lost.
+fn env_filter(default_filter: &str, otlp: bool) -> EnvFilter {
+    EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new(default_directives(default_filter, otlp)))
+}
+
+fn default_directives(default_filter: &str, otlp: bool) -> String {
+    if otlp {
+        format!(
+            "{default_filter},{}=info,opentelemetry=info",
+            module_path!()
+        )
+    } else {
+        default_filter.to_owned()
+    }
+}
+
+/// The `tracing` → OpenTelemetry bridge MADE installs: context
+/// activation off (a handler adopts the caller's parent before the span
+/// starts) and the exporter's own diagnostics kept out.
+fn bridge_layer<S>(tracer: opentelemetry_sdk::trace::Tracer) -> impl tracing_subscriber::Layer<S>
+where
+    S: tracing::Subscriber + for<'span> tracing_subscriber::registry::LookupSpan<'span>,
+{
+    tracing_opentelemetry::layer()
+        .with_tracer(tracer)
+        .with_context_activation(false)
+        .with_filter(filter_fn(|metadata| exports_as_span(metadata.target())))
 }
 
 /// Whether spans and events from `target` may reach the OpenTelemetry
@@ -158,7 +186,65 @@ fn read_env(name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::exports_as_span;
+    use opentelemetry::trace::{
+        SpanContext, SpanId, TraceContextExt as _, TraceFlags, TraceId, TraceState,
+        TracerProvider as _,
+    };
+    use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SimpleSpanProcessor};
+    use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+    use tracing_subscriber::layer::SubscriberExt as _;
+
+    use super::{bridge_layer, default_directives, exports_as_span};
+
+    #[test]
+    fn the_filtered_bridge_still_adopts_a_remote_parent() {
+        // `link_span_to_metadata` and the NATS trigger path reach the
+        // bridge by downcast; the target filter wraps it and must not hide
+        // it, or every incoming trace would export as an orphan.
+        let exporter = InMemorySpanExporter::default();
+        let provider = SdkTracerProvider::builder()
+            .with_span_processor(SimpleSpanProcessor::new(exporter.clone()))
+            .build();
+        let remote = SpanContext::new(
+            TraceId::from_hex("0af7651916cd43dd8448eb211c80319c").unwrap(),
+            SpanId::from_hex("b7ad6b7169203331").unwrap(),
+            TraceFlags::SAMPLED,
+            true,
+            TraceState::default(),
+        );
+        let subscriber = tracing_subscriber::registry().with(bridge_layer(provider.tracer("test")));
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::info_span!(target: "made_app::deliberate", "adopted");
+            span.set_parent(opentelemetry::Context::new().with_remote_span_context(remote))
+                .expect("the bridge is reachable through the filter");
+            span.in_scope(|| {});
+        });
+
+        let spans = exporter.get_finished_spans().unwrap();
+        let adopted = spans
+            .iter()
+            .find(|span| span.name == "adopted")
+            .expect("span exported");
+        assert_eq!(
+            format!("{:032x}", adopted.span_context.trace_id()),
+            "0af7651916cd43dd8448eb211c80319c"
+        );
+        assert_eq!(
+            format!("{:016x}", adopted.parent_span_id),
+            "b7ad6b7169203331"
+        );
+    }
+
+    #[test]
+    fn default_directives_let_exporter_health_through_only_with_otlp() {
+        assert_eq!(default_directives("made_mcp=info", false), "made_mcp=info");
+        let with_otlp = default_directives("made_mcp=info", true);
+        assert_eq!(
+            with_otlp,
+            "made_mcp=info,made_adapters::telemetry=info,opentelemetry=info"
+        );
+        assert!(tracing_subscriber::EnvFilter::try_new(with_otlp).is_ok());
+    }
 
     #[test]
     fn exporter_diagnostics_never_become_span_data() {

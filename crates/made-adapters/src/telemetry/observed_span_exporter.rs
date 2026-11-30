@@ -105,9 +105,7 @@ mod tests {
     use opentelemetry::KeyValue;
     use opentelemetry_sdk::error::OTelSdkError;
     use opentelemetry_sdk::trace::{SdkTracerProvider, SimpleSpanProcessor};
-    use tracing_subscriber::filter::filter_fn;
     use tracing_subscriber::layer::SubscriberExt as _;
-    use tracing_subscriber::Layer as _;
 
     use super::*;
 
@@ -310,9 +308,6 @@ mod tests {
         inner.fail.store(true, Ordering::Relaxed);
         let metrics = OtlpExportMetrics::new().unwrap();
         let provider = provider(&inner, &metrics);
-        let bridge = tracing_opentelemetry::layer()
-            .with_tracer(provider.tracer("test"))
-            .with_context_activation(false);
         let run = || {
             // Spans of this module are kept out of the bridge, so the
             // application spans name a target of their own.
@@ -320,12 +315,15 @@ mod tests {
             let _entered = parent.enter();
             tracing::info_span!(target: "made_app::deliberate", "child").in_scope(|| {});
         };
+        let tracer = provider.tracer("test");
         if filtered {
-            let layer = bridge.with_filter(filter_fn(|metadata| {
-                super::super::exports_as_span(metadata.target())
-            }));
+            // The production bridge, filter included.
+            let layer = super::super::bridge_layer(tracer);
             tracing::subscriber::with_default(tracing_subscriber::registry().with(layer), run);
         } else {
+            let bridge = tracing_opentelemetry::layer()
+                .with_tracer(tracer)
+                .with_context_activation(false);
             tracing::subscriber::with_default(tracing_subscriber::registry().with(bridge), run);
         }
         let seen = inner.seen.lock().unwrap();
