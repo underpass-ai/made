@@ -10,11 +10,17 @@
 //! `traceparent` NATS header. With the `otel` feature and a publish made
 //! inside a traced span, the header names that span (its trace id and its
 //! own span id), so a downstream OTel-aware consumer continues the trace
-//! the collector received. When the publish runs outside any span (for
-//! example from a background outbox poller) or without the `otel`
-//! feature, the header is a freshly generated root. The inbound
-//! subscriber in this crate reads the same header back and parents
-//! `nats.trigger.inbound` on it.
+//! the collector received. When the publish runs outside any span, or
+//! without the `otel` feature, the header is a freshly generated root.
+//!
+//! The `made` service publishes council events through its council
+//! outbox poller, which runs outside any span, and journal records store
+//! no trace. So in that host these headers are, today, always generated
+//! roots. Hosts that publish through this adapter inside the
+//! operation's span get the continued trace.
+//!
+//! The inbound subscriber in this crate reads the same header back and
+//! parents `nats.trigger.inbound` on it.
 
 use std::sync::Arc;
 use std::time::Instant;

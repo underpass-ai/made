@@ -260,17 +260,14 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn an_invalid_traceparent_still_yields_a_handled_root_span() {
+        async fn an_invalid_traceparent_yields_a_root_inbound_span() {
             let (exporter, _guard) = install_bridge();
             let headers = header_map_with_traceparent("00-not-a-traceparent-01");
             let trace = extract_traceparent(Some(&headers));
             assert!(trace.is_none());
 
-            let handled = async { true }
-                .instrument(inbound_span(trace.as_ref()))
-                .await;
+            async {}.instrument(inbound_span(trace.as_ref())).await;
 
-            assert!(handled, "the message must still be processed");
             let span = inbound(&exporter);
             assert_eq!(format!("{:016x}", span.parent_span_id), "0000000000000000");
         }
