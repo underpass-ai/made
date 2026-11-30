@@ -5,7 +5,7 @@ use made_core::error::DomainError;
 use made_core::ports::CouncilJournalPort;
 use made_core::value_objects::{
     AuthorizationEvidence, CouncilJournalConsumer, CouncilJournalLease, CouncilJournalLeaseId,
-    CouncilJournalPageLimit, CouncilJournalPosition, DurationMs,
+    CouncilJournalPageLimit, CouncilJournalPosition, DurationMs, TraceContext,
 };
 use std::sync::{Arc, Mutex, MutexGuard};
 use time::OffsetDateTime;
@@ -20,26 +20,11 @@ impl InMemoryCouncilJournal {
     pub fn new() -> Self {
         Self::default()
     }
-    fn lock(&self) -> Result<MutexGuard<'_, CouncilJournalState>, DomainError> {
-        self.state
-            .lock()
-            .map_err(|_| DomainError::InvariantViolated {
-                reason: "in-memory council journal is poisoned",
-            })
-    }
-}
-#[async_trait]
-impl CouncilJournalPort for InMemoryCouncilJournal {
-    async fn publish(
-        &self,
-        event: CouncilJournalEvent,
-    ) -> Result<CouncilJournalRecord, DomainError> {
-        self.publish_authorized(event, None).await
-    }
-    async fn publish_authorized(
+    fn append(
         &self,
         event: CouncilJournalEvent,
         authorization: Option<AuthorizationEvidence>,
+        trace: Option<TraceContext>,
     ) -> Result<CouncilJournalRecord, DomainError> {
         let id = event
             .publication_id()
@@ -64,10 +49,41 @@ impl CouncilJournalPort for InMemoryCouncilJournal {
         let record = match authorization {
             Some(authorization) => CouncilJournalRecord::authorized(position, event, authorization),
             None => CouncilJournalRecord::new(position, event),
-        };
+        }
+        .with_trace(trace);
         state.records.push(record.clone());
         state.publications.insert(id, record.clone());
         Ok(record)
+    }
+    fn lock(&self) -> Result<MutexGuard<'_, CouncilJournalState>, DomainError> {
+        self.state
+            .lock()
+            .map_err(|_| DomainError::InvariantViolated {
+                reason: "in-memory council journal is poisoned",
+            })
+    }
+}
+#[async_trait]
+impl CouncilJournalPort for InMemoryCouncilJournal {
+    async fn publish(
+        &self,
+        event: CouncilJournalEvent,
+    ) -> Result<CouncilJournalRecord, DomainError> {
+        self.publish_authorized(event, None).await
+    }
+    async fn publish_authorized(
+        &self,
+        event: CouncilJournalEvent,
+        authorization: Option<AuthorizationEvidence>,
+    ) -> Result<CouncilJournalRecord, DomainError> {
+        self.append(event, authorization, None)
+    }
+    async fn publish_traced(
+        &self,
+        event: CouncilJournalEvent,
+        trace: Option<TraceContext>,
+    ) -> Result<CouncilJournalRecord, DomainError> {
+        self.append(event, None, trace)
     }
     async fn read(
         &self,

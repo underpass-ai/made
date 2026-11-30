@@ -75,6 +75,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 opentelemetry = "0.32"
 opentelemetry_sdk = { version = "0.32", features = ["rt-tokio"] }
 opentelemetry-otlp = { version = "0.32", default-features = false, features = [
+    # Surfaces the exporter's own diagnostics (e.g. collector-side partial
+    # rejections) as `tracing` events; see `made_adapters::telemetry`.
+    "internal-logs",
     "grpc-tonic",
     "trace",
     "tls",

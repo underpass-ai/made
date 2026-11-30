@@ -12,7 +12,8 @@ tracing is off.
 {{- range (.Values.providerEnv | default list) }}
 {{- $penv = set $penv .name ((.value | default "from-ref") | toString) }}
 {{- end }}
-{{- $tracingOn := hasKey $penv "MADE_OTLP_ENDPOINT" }}
+{{- $chartOtlp := .Values.observability.otlp.endpoint }}
+{{- $tracingOn := or $chartOtlp (hasKey $penv "MADE_OTLP_ENDPOINT") }}
 {{ include "made.fullname" . }} deployed in namespace {{ .Release.Namespace }}.
 
   gRPC (MadeService): {{ include "made.fullname" . }}:{{ .Values.service.port }}
@@ -26,7 +27,7 @@ tracing is off.
   authorization API. See docs/operations/deploy-kubernetes.md.
 {{- if $tracingOn }}
 
-  Tracing: MADE_OTLP_ENDPOINT = {{ get $penv "MADE_OTLP_ENDPOINT" }}
+  Tracing: MADE_OTLP_ENDPOINT = {{ $chartOtlp | default (get $penv "MADE_OTLP_ENDPOINT") }}
   Every deliberation and ceremony is exported as a distributed trace
   (per-proposal and judge-verdict span events included).
 {{- else if .Values.providerEnvFrom }}
@@ -56,12 +57,12 @@ tracing is off.
   ##   Auditable decision traces are the point of this product. Wire          ##
   ##   the exporter before you rely on any deliberation outcome:              ##
   ##                                                                          ##
-  ##     providerEnv:                                                         ##
-  ##       - name: MADE_OTLP_ENDPOINT                                       ##
-  ##         value: "http://<your-otlp-collector>:4317"                       ##
+  ##     observability:                                                       ##
+  ##       otlp:                                                              ##
+  ##         endpoint: "https://<your-otlp-collector>:4317"                   ##
   ##                                                                          ##
-  ##   (mTLS deployments: add the MADE_OTLP_TLS_* variables; see            ##
-  ##   values.underpass-runtime.yaml for a worked example.)                   ##
+  ##   (mTLS: set observability.otlp.tls.existingSecret; see                  ##
+  ##   docs/operations/opentelemetry.md.)                                     ##
   ##                                                                          ##
   ##############################################################################
 {{- end }}

@@ -18,7 +18,7 @@ use made_adapters::noop::NoopMessaging;
 use made_app::services::AutoDispatchService;
 use made_app::usecases::RecoverCeremonyChildrenUseCase;
 use made_core::ports::{CeremonyEventTransportPort, MessagingPort, MetricsRecorderPort};
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::ComposeError;
 
@@ -43,7 +43,11 @@ async fn connect_nats_with_retry(
     let deadline = std::time::Instant::now() + total_budget;
     let mut last_err: Option<async_nats::ConnectError> = None;
     while std::time::Instant::now() < deadline {
-        match async_nats::connect(url).await {
+        match async_nats::ConnectOptions::new()
+            .event_callback(|event| async move { log_nats_event(&event) })
+            .connect(url)
+            .await
+        {
             Ok(client) => return Ok(client),
             Err(err) => {
                 tracing::warn!(url, error = %err, "nats not ready yet; retrying");
@@ -56,6 +60,27 @@ async fn connect_nats_with_retry(
         // Unreachable: the loop exits only after at least one attempt.
         panic!("nats connect budget elapsed with no error recorded")
     })))
+}
+
+/// Log a NATS connection event at the level an operator filters on.
+///
+/// `async_nats` reports every event at `INFO` under its own target, so a
+/// `warn` filter hid a lost connection while `/readyz` already failed.
+/// Losing the connection, failing to restore it and server trouble are
+/// `WARN`; regaining it and an orderly drain or close are `INFO`.
+fn log_nats_event(event: &async_nats::Event) {
+    use async_nats::Event;
+    match event {
+        Event::Connected => info!(event = %event, "nats connection established"),
+        Event::Draining | Event::Closed => info!(event = %event, "nats connection closing"),
+        Event::Disconnected => warn!(event = %event, "nats connection lost; reconnecting"),
+        Event::ClientError(_) | Event::ServerError(_) => {
+            warn!(event = %event, "nats connection error");
+        }
+        Event::LameDuckMode | Event::SlowConsumer(_) => {
+            warn!(event = %event, "nats connection degraded");
+        }
+    }
 }
 
 /// Everything `compose` needs out of the messaging wiring phase:
@@ -115,4 +140,65 @@ pub(super) async fn wire_messaging(
         nats_client: Some(client),
         ceremony_transport: Some(ceremony_transport),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    use async_nats::{ClientError, Event, ServerError};
+
+    use super::log_nats_event;
+
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Captured {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The level `log_nats_event` used for `event`, read back from the log.
+    fn logged_level(event: &Event) -> String {
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || log_nats_event(event));
+        let line = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        let record: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+        assert_eq!(record["fields"]["event"], event.to_string());
+        record["level"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn losing_the_connection_or_failing_to_restore_it_warns() {
+        for event in [
+            Event::Disconnected,
+            Event::ClientError(ClientError::Other("nats: IO error".to_owned())),
+            Event::ClientError(ClientError::MaxReconnects),
+            Event::ServerError(ServerError::AuthorizationViolation),
+            Event::LameDuckMode,
+            Event::SlowConsumer(7),
+        ] {
+            assert_eq!(logged_level(&event), "WARN", "{event}");
+        }
+    }
+
+    #[test]
+    fn regaining_or_closing_the_connection_informs() {
+        for event in [Event::Connected, Event::Draining, Event::Closed] {
+            assert_eq!(logged_level(&event), "INFO", "{event}");
+        }
+    }
 }

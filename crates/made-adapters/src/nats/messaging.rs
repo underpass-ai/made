@@ -7,16 +7,27 @@
 //! root next to event-specific fields).
 //!
 //! Every outbound message also carries a W3C Trace Context
-//! `traceparent` NATS header (generated per publish when no upstream
-//! context is available). Downstream OTel-aware consumers can stitch
-//! the trace hierarchy from this header; the inbound subscriber in
-//! this crate reads the same header back and surfaces it as span
-//! fields on `nats.trigger.inbound`.
+//! `traceparent` NATS header. With the `otel` feature and a publish made
+//! inside a traced span, the header names that span (its trace id and its
+//! own span id), so a downstream OTel-aware consumer continues the trace
+//! the collector received. When the publish runs outside any span, or
+//! without the `otel` feature, the header is a freshly generated root.
+//!
+//! The `made` service publishes council events through its council
+//! outbox: each fact is sealed in the journal with the trace of the span
+//! that produced it, and the forwarder publishes it inside a
+//! `council.journal.forward` span parented on that trace. So the header
+//! continues the producer's trace and names a span the collector has.
+//! Records written before traces were kept are forwarded outside any span
+//! and get a generated header.
+//!
+//! The inbound subscriber in this crate reads the same header back and
+//! parents `nats.trigger.inbound` on it.
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use async_nats::{header::HeaderMap, Client};
+use async_nats::Client;
 use async_trait::async_trait;
 use made_core::error::DomainError;
 use made_core::events::{
@@ -24,14 +35,12 @@ use made_core::events::{
     TaskFailedEvent,
 };
 use made_core::ports::{MessagingPort, MetricsRecorderPort, NoopMetricsRecorder};
-use made_core::value_objects::{DurationMs, TraceContext};
+use made_core::value_objects::DurationMs;
 use serde::Serialize;
 use tracing::debug;
 
+use super::trace_propagation::{outbound_trace_context, traceparent_headers};
 use super::NatsSubjects;
-
-/// NATS header name for W3C Trace Context propagation.
-pub(super) const TRACEPARENT_HEADER: &str = "traceparent";
 
 /// Publishes domain events to NATS.
 ///
@@ -85,9 +94,8 @@ impl NatsMessaging {
                 reason: "nats: failed to serialize outbound event",
             }
         })?;
-        let trace = TraceContext::generate();
-        let mut headers = HeaderMap::new();
-        headers.insert(TRACEPARENT_HEADER, trace.to_header().as_str());
+        let trace = outbound_trace_context();
+        let headers = traceparent_headers(&trace);
         let started = Instant::now();
         let result = self
             .client

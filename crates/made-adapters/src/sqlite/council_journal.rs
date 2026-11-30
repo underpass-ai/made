@@ -1,5 +1,5 @@
 use super::ceremony_store::{decode, encode};
-use super::council_store::append;
+use super::council_store::append_traced;
 use super::SqliteCouncilStore;
 use crate::engine::{Key, ReadTx, Table};
 use crate::stored_council_cursor::StoredCouncilCursor;
@@ -9,7 +9,7 @@ use made_core::error::DomainError;
 use made_core::ports::CouncilJournalPort;
 use made_core::value_objects::{
     AuthorizationEvidence, CouncilJournalConsumer, CouncilJournalLease, CouncilJournalLeaseId,
-    CouncilJournalPageLimit, CouncilJournalPosition, DurationMs,
+    CouncilJournalPageLimit, CouncilJournalPosition, DurationMs, TraceContext,
 };
 use time::OffsetDateTime;
 
@@ -21,6 +21,29 @@ impl SqliteCouncilJournal {
     #[must_use]
     pub fn new(store: SqliteCouncilStore) -> Self {
         Self { store }
+    }
+}
+
+impl SqliteCouncilJournal {
+    async fn append(
+        &self,
+        event: CouncilJournalEvent,
+        authorization: Option<AuthorizationEvidence>,
+        trace: Option<TraceContext>,
+    ) -> Result<CouncilJournalRecord, DomainError> {
+        if event.publication_id().is_none() {
+            return Err(DomainError::InvariantViolated {
+                reason: "council publication requires an original event id",
+            });
+        }
+        self.store
+            .blocking(move |engine| {
+                let mut tx = engine.begin_write()?;
+                let record = append_traced(tx.as_mut(), event, authorization, trace)?;
+                tx.commit()?;
+                Ok(record)
+            })
+            .await
     }
 }
 
@@ -59,19 +82,14 @@ impl CouncilJournalPort for SqliteCouncilJournal {
         event: CouncilJournalEvent,
         authorization: Option<AuthorizationEvidence>,
     ) -> Result<CouncilJournalRecord, DomainError> {
-        if event.publication_id().is_none() {
-            return Err(DomainError::InvariantViolated {
-                reason: "council publication requires an original event id",
-            });
-        }
-        self.store
-            .blocking(move |engine| {
-                let mut tx = engine.begin_write()?;
-                let record = append(tx.as_mut(), event, authorization)?;
-                tx.commit()?;
-                Ok(record)
-            })
-            .await
+        self.append(event, authorization, None).await
+    }
+    async fn publish_traced(
+        &self,
+        event: CouncilJournalEvent,
+        trace: Option<TraceContext>,
+    ) -> Result<CouncilJournalRecord, DomainError> {
+        self.append(event, None, trace).await
     }
     async fn read(
         &self,

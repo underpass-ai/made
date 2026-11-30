@@ -14,6 +14,15 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilte
 pub struct TelemetryGuard;
 
 #[cfg(not(feature = "otel"))]
+impl TelemetryGuard {
+    /// Always `None`: this build ships no OTLP exporter.
+    #[must_use]
+    pub fn otlp_export_metrics(&self) -> Option<&made_adapters::metrics::OtlpExportMetrics> {
+        None
+    }
+}
+
+#[cfg(not(feature = "otel"))]
 pub fn init_tracing() -> Result<TelemetryGuard> {
     tracing_subscriber::registry()
         .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))

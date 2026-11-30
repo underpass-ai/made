@@ -52,8 +52,9 @@ per-ceremony stream version for reconstruction. They are not interchangeable.
 A host using an event transport should invoke its recovery path at startup so
 pending publication can proceed without waiting for a new append.
 
-`make run-otel` builds the service with the optional telemetry feature.
-Exporter configuration and available environment settings live in the service
-and adapter configuration source; never place credentials in logged descriptor
-attributes. If exporting traces, keep the collector reachable under the chosen
-network policy and avoid treating a missing trace as proof that no event exists.
+Traces go to an OpenTelemetry collector when `MADE_OTLP_ENDPOINT` is set; the
+variables, the Helm values and a minimal example are in
+[Export traces with OpenTelemetry](opentelemetry.md). Never place credentials
+in logged descriptor attributes. Keep the collector reachable under the chosen
+network policy and avoid treating a missing trace as proof that no event
+exists.

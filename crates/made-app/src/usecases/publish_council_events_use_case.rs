@@ -1,10 +1,13 @@
 use made_core::entities::CouncilJournalEvent;
 use made_core::error::DomainError;
 use made_core::ports::{ClockPort, CouncilJournalPort, MessagingPort};
+use made_core::value_objects::TraceContext;
 use made_core::value_objects::{
     CouncilJournalConsumer, CouncilJournalPageLimit, CouncilJournalPosition, DurationMs,
 };
 use std::sync::Arc;
+use tracing::Instrument as _;
+use tracing_opentelemetry::{OpenTelemetrySpanExt as _, SetParentError};
 
 /// At-least-once forwarding of the five messaging facts. Configuration and
 /// snapshot facts advance this cursor without being invented as bus events.
@@ -66,7 +69,8 @@ impl PublishCouncilEventsUseCase {
             };
             let delivery = tokio::time::timeout(
                 std::time::Duration::from_secs(10),
-                self.deliver(record.event()),
+                self.deliver(record.event())
+                    .instrument(forward_span(record.trace())),
             )
             .await
             .map_err(|_| DomainError::InvariantViolated {
@@ -113,4 +117,45 @@ impl PublishCouncilEventsUseCase {
             | CouncilJournalEvent::StatisticsRecorded(_) => Ok(()),
         }
     }
+}
+
+/// The span one journal fact is forwarded in.
+///
+/// A fact sealed with a trace is forwarded in a span parented on the span that
+/// produced it, so the transport publishes it in that trace. A fact without
+/// one (every record written before traces were kept) gets no span, and the
+/// transport keeps its own fallback: a generated `traceparent`, as before.
+fn forward_span(trace: Option<&TraceContext>) -> tracing::Span {
+    let Some(trace) = trace else {
+        return tracing::Span::none();
+    };
+    let span = tracing::info_span!("council.journal.forward", trace_id = trace.trace_id());
+    if let Some(parent) = remote_parent(trace) {
+        // `LayerNotFound` and `SpanDisabled` mean there is no bridge or the
+        // span is filtered out: no OpenTelemetry trace to continue, and the
+        // transport falls back to a generated header.
+        if let Err(SetParentError::AlreadyStarted) = span.set_parent(parent) {
+            tracing::warn!(
+                "council forward span did not adopt its sealed trace; the fact will be \
+                 published in another trace"
+            );
+        }
+    }
+    span
+}
+
+fn remote_parent(trace: &TraceContext) -> Option<opentelemetry::Context> {
+    use opentelemetry::trace::{
+        SpanContext, SpanId, TraceContextExt as _, TraceFlags, TraceId, TraceState,
+    };
+    let context = SpanContext::new(
+        TraceId::from_hex(trace.trace_id()).ok()?,
+        SpanId::from_hex(trace.span_id()).ok()?,
+        TraceFlags::new(u8::from_str_radix(trace.flags(), 16).ok()?),
+        true,
+        TraceState::default(),
+    );
+    context
+        .is_valid()
+        .then(|| opentelemetry::Context::new().with_remote_span_context(context))
 }

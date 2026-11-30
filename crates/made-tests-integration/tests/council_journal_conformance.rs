@@ -17,7 +17,7 @@ use made_core::value_objects::{
     AgentId, AuthenticatedPrincipal, AuthenticationMethod, AuthorizationEvidence,
     AuthorizedOperation, CouncilId, CouncilJournalConsumer, CouncilJournalPageLimit,
     CouncilJournalPosition, DurationMs, EventId, OutputContract, OutputFormat, PrincipalId,
-    PrincipalKind, Rounds, Specialty, TaskId,
+    PrincipalKind, Rounds, Specialty, TaskId, TraceContext,
 };
 use made_tests_integration::postgres_fixture;
 use std::collections::BTreeMap;
@@ -260,4 +260,49 @@ async fn postgres_concurrent_publication_and_cursor_lease_are_atomic() {
         .await
         .unwrap()
         .is_empty());
+}
+
+#[tokio::test]
+async fn postgres_keeps_a_sealed_trace_and_reads_rows_written_before_it() {
+    let (pool, url, _container) = postgres_fixture::start_with_url().await;
+    let journal = PostgresCouncilJournal::new(pool);
+    let raw = sqlx::PgPool::connect(&url).await.unwrap();
+    let trace =
+        TraceContext::parse("00-11111111111111111111111111111111-2222222222222222-01").unwrap();
+    let traced = journal
+        .publish_traced(
+            publication("traced-phase", "reviewing"),
+            Some(trace.clone()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(traced.trace(), Some(&trace));
+
+    // A row as a release without traces wrote it: the same JSON, no `trace`.
+    let historical = CouncilJournalRecord::new(
+        traced.position().checked_next().unwrap(),
+        publication("historical-phase", "reviewing"),
+    );
+    let body = serde_json::to_value(&historical).unwrap();
+    assert!(body.get("trace").is_none());
+    sqlx::query(
+        "INSERT INTO council_journal (position, publication_id, record) VALUES ($1, $2, $3)",
+    )
+    .bind(2_i64)
+    .bind("historical-phase")
+    .bind(body)
+    .execute(&raw)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE council_journal_meta SET last_position = 2 WHERE singleton = TRUE")
+        .execute(&raw)
+        .await
+        .unwrap();
+
+    let records = journal
+        .read(None, CouncilJournalPageLimit::default())
+        .await
+        .unwrap();
+    assert_eq!(records, vec![traced, historical]);
+    assert!(records[1].trace().is_none());
 }

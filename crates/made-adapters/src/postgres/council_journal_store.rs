@@ -4,7 +4,7 @@ use crate::stored_council_cursor::StoredCouncilCursor;
 use made_core::entities::{CouncilJournalEvent, CouncilJournalRecord};
 use made_core::error::DomainError;
 use made_core::value_objects::{
-    AuthorizationEvidence, CouncilJournalConsumer, CouncilJournalPosition,
+    AuthorizationEvidence, CouncilJournalConsumer, CouncilJournalPosition, TraceContext,
 };
 use serde_json::Value;
 use sqlx::{Postgres, Row, Transaction};
@@ -28,6 +28,19 @@ pub(super) async fn append(
     tx: &mut Transaction<'_, Postgres>,
     event: CouncilJournalEvent,
     authorization: Option<AuthorizationEvidence>,
+) -> Result<CouncilJournalRecord, DomainError> {
+    append_traced(tx, event, authorization, None).await
+}
+
+/// [`append`], sealing the record with the trace its fact was produced in.
+/// The record is stored as JSON, so the optional trace needs no column: rows
+/// written before it existed decode with no trace. A replayed publication
+/// keeps the record (and trace) it was first sealed with.
+pub(super) async fn append_traced(
+    tx: &mut Transaction<'_, Postgres>,
+    event: CouncilJournalEvent,
+    authorization: Option<AuthorizationEvidence>,
+    trace: Option<TraceContext>,
 ) -> Result<CouncilJournalRecord, DomainError> {
     if let Some(id) = event.publication_id() {
         let existing: Option<Value> =
@@ -65,7 +78,8 @@ pub(super) async fn append(
     let record = match authorization {
         Some(authorization) => CouncilJournalRecord::authorized(position, event, authorization),
         None => CouncilJournalRecord::new(position, event),
-    };
+    }
+    .with_trace(trace);
     let encoded =
         serde_json::to_value(&record).map_err(|e| serde_to_domain(&e, "encode council record"))?;
     sqlx::query(
