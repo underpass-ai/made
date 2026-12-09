@@ -7,7 +7,10 @@ description: Execute or resume a MADE ceremony when the user asks to run a struc
 
 Decision rules. The running server's `made_get_help` (`audience: "agent"`)
 carries the delegated-host sequence, the integrator loop, the intervention
-routes and the declared limits; `tools/list` carries the exact schemas.
+routes and the declared limits; `made_get_help {}` lists one-card topics
+(a route, a tool group, `errors`, `limits`) for reading one thing at a time,
+and a refused call ends with a `Help:` line naming its card. `tools/list`
+carries the exact schemas.
 Read `made_discover_capabilities` first: it says which tools this session
 lists (`tool_profile`), where a person's approval is accepted
 (`human_approval`) and which listed tools this host holds no grant for

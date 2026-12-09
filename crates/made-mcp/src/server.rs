@@ -23,14 +23,14 @@ use crate::embedded::EmbeddedMadeMcpBackend;
 use crate::fixture::FixtureMadeMcpBackend;
 #[cfg(feature = "grpc")]
 use crate::grpc::GrpcMadeMcpBackend;
-use crate::guidance::{discovery_result, help_result};
+use crate::guidance::{discovery_result, help_line, help_result};
 use crate::human_approval_source::HumanApprovalSource;
 use crate::mcp_server_identity::McpServerIdentity;
 use crate::observability::{record_tool_error, record_tool_success, ToolErrorKind};
 use crate::protocol::{
     initialize_result, jsonrpc_error, jsonrpc_result, normalise_numbers, tool_error_result,
-    tool_success_result, tools_list_result, validate_tool_request, ToolError, ToolErrorCode,
-    DISCOVER_CAPABILITIES_TOOL, GET_HELP_TOOL,
+    tool_error_result_with_help, tool_success_result, tools_list_result, validate_tool_request,
+    ToolError, ToolErrorCode, DISCOVER_CAPABILITIES_TOOL, GET_HELP_TOOL,
 };
 use crate::tool_profile::ToolProfile;
 
@@ -471,7 +471,8 @@ impl MadeMcpServer {
                     &error.to_string(),
                     start.elapsed(),
                 );
-                jsonrpc_result(id, tool_error_result(&error))
+                let help = help_line(name, error.code(), |tool| self.serves(tool));
+                jsonrpc_result(id, tool_error_result_with_help(&error, help.as_deref()))
             }
         }
     }
@@ -705,6 +706,70 @@ mod tests {
             .unwrap()
             .iter()
             .all(|group| group["id"] != "integrator_loop"));
+    }
+
+    /// What every connection pays before any work: the core profile's
+    /// `tools/list`. Measured on 9 Dec 2026: 87 504 bytes in 0.12.0, of
+    /// which the design patterns' YAML was 41 062; the YAML is now read
+    /// from `made_get_help {"topic":"pattern:<id>"}`. The budget fails a
+    /// change that quietly puts a manual back into the schema.
+    #[tokio::test]
+    async fn core_tools_list_stays_under_its_byte_budget() {
+        const CORE_TOOLS_LIST_BUDGET_BYTES: usize = 50_000;
+        let server = MadeMcpServer::fixture().with_tool_profile(ToolProfile::core());
+        let response = server
+            .handle_json_line(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
+            .await
+            .unwrap();
+        let parsed: Value = serde_json::from_str(&response).unwrap();
+        let bytes = parsed["result"]["tools"].to_string().len();
+        assert!(
+            bytes <= CORE_TOOLS_LIST_BUDGET_BYTES,
+            "core tools/list is {bytes} bytes, over its {CORE_TOOLS_LIST_BUDGET_BYTES}-byte budget"
+        );
+        assert!(!parsed["result"]
+            .to_string()
+            .contains("definition_fragment_yaml"));
+    }
+
+    /// A refusal ends with the one card that explains the tool; the
+    /// structured envelope keeps its three fields.
+    #[tokio::test]
+    async fn an_invalid_call_ends_with_a_help_line_naming_its_card() {
+        let server = MadeMcpServer::fixture();
+        let response = server
+            .handle_json_line(
+                r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"made_design_ceremony","arguments":{}}}"#,
+            )
+            .await
+            .unwrap();
+        let parsed: Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(parsed["result"]["isError"], true);
+        let text = parsed["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("invalid_request: "), "{text}");
+        assert!(
+            text.ends_with(r#"Help: made_get_help {"topic":"group:ceremony_design"}"#),
+            "{text}"
+        );
+        let structured = parsed["result"]["structuredContent"].as_object().unwrap();
+        assert_eq!(
+            structured.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["code", "message", "retryable"]
+        );
+
+        // The card the line names answers, over the same wire.
+        let response = server
+            .handle_json_line(
+                r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"made_get_help","arguments":{"topic":"group:ceremony_design"}}}"#,
+            )
+            .await
+            .unwrap();
+        let parsed: Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(parsed["result"]["isError"], false, "{parsed}");
+        assert_eq!(
+            parsed["result"]["structuredContent"]["topic"],
+            "group:ceremony_design"
+        );
     }
 
     #[tokio::test]

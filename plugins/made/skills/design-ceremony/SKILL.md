@@ -5,8 +5,11 @@ description: Design or revise a MADE ceremony, working session, review loop or h
 
 # Design a ceremony
 
-Decision rules. The running server's `made_get_help` (`audience: "agent"`)
-carries the full sequences; `tools/list` carries the exact schemas.
+Decision rules. The running server's `made_get_help` carries the rest:
+`{}` lists its topics, `{"topic":"patterns"}` the shipped patterns and
+`{"topic":"pattern:<id>"}` one pattern's YAML fragment; `audience: "agent"`
+is the full guide. `tools/list` carries the exact schemas. A refused call
+ends with a `Help:` line naming the topic to read.
 
 1. **Establish the decision or artifact first.** Then the roles that produce
    it, the stages in order, the outputs, and any decision that must stay with

@@ -25,8 +25,19 @@ pub(crate) fn tool_success_result(structured: Value) -> Value {
 /// wants to branch on the code, and as text for a host that reads
 /// nothing else. One shape, whichever backend produced it.
 pub(crate) fn tool_error_result(error: &ToolError) -> Value {
+    tool_error_result_with_help(error, None)
+}
+
+/// [`tool_error_result`] with a `Help:` line after the text. The line
+/// goes in the text only: the structured envelope stays
+/// `{code, message, retryable}` on every backend.
+pub(crate) fn tool_error_result_with_help(error: &ToolError, help: Option<&str>) -> Value {
+    let text = match help {
+        Some(help) => format!("{error}\n{help}"),
+        None => error.to_string(),
+    };
     json!({
-        "content": [{ "type": "text", "text": error.to_string() }],
+        "content": [{ "type": "text", "text": text }],
         "structuredContent": error.to_structured(),
         "isError": true,
     })

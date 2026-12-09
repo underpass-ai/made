@@ -10,7 +10,37 @@ const ADVISOR_FRAGMENT: &str = include_str!("fragments/advisor.yaml");
 
 pub(crate) const ROUNDTABLE_FIXED_ORDER_ID: &str = "roundtable_fixed_order";
 
+/// The shipped patterns as `tools/list` and discovery carry them: id,
+/// scope and one line, without the YAML.
+///
+/// The YAML fragments were 41 KB of the 87 KB the core profile listed on
+/// every connection; a host now reads one fragment when it needs it, from
+/// `made_get_help {"topic":"pattern:<id>"}`.
 pub(crate) fn design_pattern_catalog() -> Vec<Value> {
+    design_pattern_definitions()
+        .into_iter()
+        .map(|mut pattern| {
+            let object = pattern.as_object_mut().expect("a pattern is an object");
+            object.remove("definition_fragment_yaml");
+            let id = object["id"]
+                .as_str()
+                .expect("a pattern has an id")
+                .to_owned();
+            object.insert("help_topic".to_owned(), json!(format!("pattern:{id}")));
+            pattern
+        })
+        .collect()
+}
+
+/// One shipped pattern with its YAML fragment, or `None` for an id this
+/// build does not ship.
+pub(crate) fn design_pattern_definition(id: &str) -> Option<Value> {
+    design_pattern_definitions()
+        .into_iter()
+        .find(|pattern| pattern["id"] == id)
+}
+
+fn design_pattern_definitions() -> Vec<Value> {
     let mut catalog = vec![json!({
         "id": ROUNDTABLE_FIXED_ORDER_ID,
         "scope": "ceremony",

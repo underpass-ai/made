@@ -9,7 +9,7 @@ use base_agent_preconditions::base_agent_preconditions;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::mcp_server_identity::McpServerIdentity;
 use crate::protocol::{
@@ -25,17 +25,26 @@ mod base_agent_preconditions;
 pub(crate) mod capability_group;
 mod declared_limits;
 mod delegated_host_sequence;
+mod help_pointer;
+mod help_request;
+mod help_scope;
+mod help_topic;
 mod host_activation;
 mod integrator_loop_sequence;
 mod session_channels;
+mod topic_card;
 mod workflow_catalog;
 
 use capability_group::CAPABILITY_GROUPS;
 use declared_limits::declared_limits;
 use delegated_host_sequence::delegated_host_sequence;
+pub(crate) use help_pointer::help_line;
+use help_request::HelpRequest;
+use help_scope::HelpScope;
 use host_activation::host_activation;
 use integrator_loop_sequence::integrator_loop_guidance;
 use session_channels::session_channel_guidance;
+use topic_card::{topic_card, topic_index};
 use workflow_catalog::available_workflows;
 
 const SCHEMA_VERSION: &str = "1.0";
@@ -115,21 +124,33 @@ pub(crate) fn discovery_result(
         "help": {
             "tool": GET_HELP_TOOL,
             "audiences": ["user", "agent"],
+            "topics": "made_get_help {} lists the topics; {\"topic\":\"<topic>\"} returns one card",
         },
         "tools": tools,
     }))
 }
 
-/// Render help for a person or for an autonomous host/agent.
+/// Render help: the topic index, one topic's card, or the whole guide
+/// for a person or for an autonomous host/agent.
 pub(crate) fn help_result(
     arguments: &Value,
     supports: impl Fn(&str) -> bool,
 ) -> Result<Value, String> {
-    let audience = parse_audience(arguments)?;
+    let request = HelpRequest::parse(arguments)?;
     let catalog = available_tool_catalog(supports);
     let names = catalog_names(&catalog);
     let workflows = available_workflows(&names);
+    let scope = HelpScope {
+        catalog: &catalog,
+        names: &names,
+        workflows: &workflows,
+    };
 
+    let audience = match request {
+        HelpRequest::Index => return Ok(topic_index(&scope)),
+        HelpRequest::Topic(topic) => return topic_card(&topic, &scope),
+        HelpRequest::Audience(audience) => audience,
+    };
     let mut help = match audience {
         HelpAudience::User => user_help(&workflows, &names),
         HelpAudience::Agent => agent_help(&workflows, &names),
@@ -443,40 +464,9 @@ fn render_string_list(markdown: &mut String, values: &Value) {
 }
 
 #[derive(Clone, Copy)]
-enum HelpAudience {
+pub(super) enum HelpAudience {
     User,
     Agent,
-}
-
-fn parse_audience(arguments: &Value) -> Result<HelpAudience, String> {
-    let object = arguments
-        .as_object()
-        .ok_or_else(|| "made_get_help arguments must be an object".to_owned())?;
-    reject_unknown_fields(object, &["audience"])?;
-    match object.get("audience").and_then(Value::as_str) {
-        Some("user") => Ok(HelpAudience::User),
-        Some("agent") => Ok(HelpAudience::Agent),
-        Some(other) => Err(format!(
-            "made_get_help audience must be `user` or `agent`, got `{other}`"
-        )),
-        None => Err("made_get_help requires string field `audience`".to_owned()),
-    }
-}
-
-fn reject_unknown_fields(object: &Map<String, Value>, allowed: &[&str]) -> Result<(), String> {
-    let unknown = object
-        .keys()
-        .filter(|key| !allowed.contains(&key.as_str()))
-        .cloned()
-        .collect::<Vec<_>>();
-    if unknown.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
-            "made_get_help received unknown fields: {}",
-            unknown.join(", ")
-        ))
-    }
 }
 
 fn catalog_names(catalog: &[Value]) -> BTreeSet<String> {
@@ -521,9 +511,14 @@ mod tests {
             "structuredContent.report_markdown"
         );
         assert_eq!(result["design_patterns"][0]["id"], "roundtable_fixed_order");
-        assert!(result["design_patterns"][0]["definition_fragment_yaml"]
-            .as_str()
-            .is_some_and(|yaml| yaml.contains("name: \"roundtable_fixed_order\"")));
+        // The YAML is read on demand, not shipped with every discovery.
+        assert!(result["design_patterns"][0]
+            .get("definition_fragment_yaml")
+            .is_none());
+        assert_eq!(
+            result["design_patterns"][0]["help_topic"],
+            "pattern:roundtable_fixed_order"
+        );
     }
 
     /// Discovery advertises what the active backend can run, and
@@ -860,10 +855,12 @@ mod tests {
     }
 
     #[test]
-    fn help_rejects_missing_invalid_and_extra_fields() {
+    fn help_rejects_invalid_and_extra_fields() {
         for arguments in [
-            json!({}),
             json!({"audience": "operator"}),
+            json!({"audience": "user", "topic": "errors"}),
+            json!({"topic": "nothing"}),
+            json!({"topic": 7}),
             json!({"audience": "user", "extra": true}),
             Value::Null,
         ] {
