@@ -122,7 +122,8 @@ remove the duplicate manual registration and retain the same store path.
 The protocol owns stdout; diagnostics belong on stderr.
 
 Start a new host task, call `made_discover_capabilities`, and then
-`made_get_help` with `audience: "agent"` or `"user"`. A discovered tool is
+`made_get_help` with `audience: "agent"` or `"user"` for the whole guide, or
+with no fields for the topic list and `topic` for one card. A discovered tool is
 available on that backend; a step handler still needs its own real host
 implementation.
 

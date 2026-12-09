@@ -85,7 +85,7 @@ fn tool_catalog() -> Vec<Value> {
     ));
     tools.push(tool_def(
         GET_HELP_TOOL,
-        "Get audience-specific made guidance. User help explains available workflows and examples; agent help explains preconditions, authority boundaries, delegated-host sequencing, and error handling.",
+        "Get made guidance. No fields lists the topics; `topic` returns one card (a pattern's YAML, a route, a tool group, errors); `audience` returns the whole guide for a person or an agent.",
         help_schema(),
     ));
     tools

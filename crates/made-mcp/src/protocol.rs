@@ -38,7 +38,9 @@ pub(crate) const PROTOCOL_VERSION: &str = "2024-11-05";
 mod tool_names;
 
 pub(crate) use catalog::{available_tool_catalog, tools_list_result};
-pub(crate) use ceremony_pattern_catalog::{design_pattern_catalog, ROUNDTABLE_FIXED_ORDER_ID};
+pub(crate) use ceremony_pattern_catalog::{
+    design_pattern_catalog, design_pattern_definition, ROUNDTABLE_FIXED_ORDER_ID,
+};
 // Only a backend applies the rule; a build with neither would carry a
 // function nothing calls.
 #[cfg(any(feature = "embedded", feature = "grpc"))]
@@ -63,7 +65,8 @@ pub(crate) use design_dynamic_fields::validate_design_dynamic_fields;
 pub(crate) use initialization::initialize_result;
 pub(crate) use request_gate::validate_tool_request;
 pub(crate) use result_envelopes::{
-    jsonrpc_error, jsonrpc_result, tool_error_result, tool_success_result,
+    jsonrpc_error, jsonrpc_result, tool_error_result, tool_error_result_with_help,
+    tool_success_result,
 };
 pub(crate) use struct_numbers::normalise_numbers;
 pub(crate) use tool_actions::action_name_for_tool;

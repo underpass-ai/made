@@ -7,6 +7,27 @@ names, plans and some documentation errors. It is history, not current setup
 guidance. In particular, the plugin's data directory remains `underpass-made`
 even though the new catalogue identity is `made`.
 
+## Unreleased
+
+### Help by topic, and a smaller `tools/list`
+
+- The shipped design patterns' YAML fragments leave the
+  `made_design_ceremony` schema and `made_discover_capabilities`: both keep
+  each pattern's id, scope and one line, plus `help_topic`. The core
+  profile's `tools/list` falls from 87 504 to 47 830 bytes, and the full
+  profile's from 218 530 to 178 856 (measured on 9 Dec 2026 against the
+  0.12.0 binary). A test fails if the core list passes 50 000 bytes.
+- `made_get_help` takes `topic`, and returns the topic list with no fields:
+  `patterns`, `pattern:<id>` (with its YAML), `workflow:<id>`, `group:<id>`,
+  `authority`, `limits` and `errors`. Topics are filtered by the active
+  backend like the rest of the guidance. `audience` returns the same
+  documents as before; `audience` with `topic` is refused.
+- A call refused as `refused` or `invalid_request` ends its text with
+  `Help: made_get_help {"topic":"group:<id>"}`, the card of the tool's
+  capability group. The structured error is unchanged.
+- What to do: a host that read `definition_fragment_yaml` from the schema or
+  from discovery reads it from `made_get_help {"topic":"pattern:<id>"}`.
+
 ## 0.12.1 — 2026-11-30
 
 ### Fixed

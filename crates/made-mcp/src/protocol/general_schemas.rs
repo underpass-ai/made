@@ -6,12 +6,16 @@ pub(super) fn help_schema() -> Value {
     json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["audience"],
         "properties": {
             "audience": {
                 "type": "string",
                 "enum": ["user", "agent"],
-                "description": "Choose concise product guidance for a person or operational guidance for an agent/host."
+                "description": "The whole guide: for a person, or operational guidance for an agent/host. Not with `topic`."
+            },
+            "topic": {
+                "type": "string",
+                "minLength": 1,
+                "description": "One card, such as `pattern:advisor`, `group:ceremony_execution` or `errors`. Call with no fields for the list."
             }
         }
     })

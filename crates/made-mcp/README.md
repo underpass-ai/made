@@ -16,7 +16,8 @@ grants nothing: a person allows the ordinary route with
 [who may act](https://github.com/underpass-ai/made/blob/main/docs/embedded/README.md#who-may-act)).
 
 `tools/list` and `made_discover_capabilities` describe the running build;
-`made_get_help` provides user/agent guidance.
+`made_get_help` provides user/agent guidance, a topic list (`{}`) and one card
+per topic, such as a shipped pattern's YAML (`{"topic":"pattern:advisor"}`).
 
 [Documentation](https://github.com/underpass-ai/made/blob/main/docs/index.md) ·
 [Architecture](https://github.com/underpass-ai/made/blob/main/docs/architecture/README.md) ·

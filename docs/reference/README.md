@@ -2,7 +2,13 @@
 
 Start by asking the running MCP server for `tools/list`. Then call
 `made_discover_capabilities` for its backend, version, capability groups and
-artifact generators. `made_get_help` returns guidance for `user` or `agent`.
+artifact generators. `made_get_help` returns the whole guide for `user` or
+`agent`, the topic list when called with no fields, and one card for `topic`:
+`patterns`, `pattern:<id>` (the shipped YAML fragment, which `tools/list` and
+discovery no longer carry), `workflow:<id>`, `group:<id>`, `authority`,
+`limits` or `errors`. A tool call refused as `refused` or `invalid_request`
+ends its text with `Help: made_get_help {"topic":"group:<id>"}`; the
+structured error stays `{code, message, retryable}`.
 These two MCP-owned tools have no corresponding gRPC RPC.
 
 Discovery also carries three facts about the process that answered
