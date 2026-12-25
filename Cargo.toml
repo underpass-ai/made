@@ -97,8 +97,23 @@ tonic-build = "0.13"
 prost = "0.13"
 prost-types = "0.13"
 
-# NATS
-async-nats = "0.50"
+# NATS. The defaults minus `nkeys`: MADE configures no NKey, JWT or
+# credentials file, and that feature is what pulls in curve25519-dalek 4
+# (RUSTSEC-2026-0620).
+async-nats = { version = "0.50", default-features = false, features = [
+    "server_2_10",
+    "server_2_11",
+    "server_2_12",
+    "server_2_14",
+    "service",
+    "ring",
+    "jetstream",
+    "crypto",
+    "object-store",
+    "kv",
+    "websockets",
+    "nuid",
+] }
 
 # SQL / persistence
 sqlx = { version = "0.9", default-features = false, features = [
