@@ -48,6 +48,32 @@ mod tests {
         assert!(verifier.verify(&malformed, message).is_err());
     }
 
+    /// RFC 8032, section 7.1, TEST 2. A bundle outlives the version that
+    /// signed it, so the same seed must keep giving the same key and the
+    /// same signature across upgrades of the Ed25519 implementation.
+    #[test]
+    fn the_rfc_8032_vector_signs_and_verifies() {
+        let seed = [
+            0x4c, 0xcd, 0x08, 0x9b, 0x28, 0xff, 0x96, 0xda, 0x9d, 0xb6, 0xc3, 0x46, 0xec, 0x11,
+            0x4e, 0x0f, 0x5b, 0x8a, 0x31, 0x9f, 0x35, 0xab, 0xa6, 0x24, 0xda, 0x8c, 0xf6, 0xed,
+            0x4f, 0xb8, 0xa6, 0xfb,
+        ];
+        let expected = EvidenceSignature::parse_hex(
+            "ed25519",
+            "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+            "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da\
+             085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+        )
+        .unwrap();
+
+        let signed = Ed25519EvidenceSigner::from_seed(seed)
+            .sign(&[0x72])
+            .unwrap();
+        assert_eq!(signed.public_key(), expected.public_key());
+        assert_eq!(signed.value(), expected.value());
+        assert!(Ed25519EvidenceVerifier.verify(&expected, &[0x72]).unwrap());
+    }
+
     #[test]
     fn the_seed_file_round_trips_and_is_never_overwritten() {
         let directory = tempfile::tempdir().unwrap();

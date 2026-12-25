@@ -29,7 +29,7 @@ impl Ed25519EvidenceSigner {
     /// A new key from the operating system's randomness.
     pub fn generate() -> Result<Self, DomainError> {
         let mut seed = [0_u8; 32];
-        getrandom::getrandom(&mut seed).map_err(|_| DomainError::InvariantViolated {
+        getrandom::fill(&mut seed).map_err(|_| DomainError::InvariantViolated {
             reason: "the operating system did not supply randomness for a signing key",
         })?;
         Ok(Self {
