@@ -182,3 +182,7 @@ finally {
     Remove-Variable MadeBootstrapSourceBinary -Scope Global -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force $Scratch -ErrorAction SilentlyContinue
 }
+
+# The refused export above left its exit code behind, and the runner reports
+# the last native one as the step result. Every failure here throws instead.
+exit 0
