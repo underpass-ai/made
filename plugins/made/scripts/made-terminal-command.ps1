@@ -15,7 +15,10 @@ function Stop-Command([int]$Code, [string[]]$Lines) {
 }
 
 $Command = $args[0]
-$Forwarded = @($args | Select-Object -Skip 1)
+# Sliced, not Select-Object: under Windows PowerShell started from PowerShell 7
+# the inherited module path can keep that cmdlet's module from loading.
+$Forwarded = @()
+if ($args.Count -gt 1) { $Forwarded = @($args[1..($args.Count - 1)]) }
 $Wrappers = @{
     "grant"           = "made-grant.cmd"
     "approve-guard"   = "made-approve.cmd"

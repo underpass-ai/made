@@ -273,8 +273,9 @@ if ! response_contains 'denied `cancel_ceremony`: principal `plugin-ci-host` hol
   echo "MADE plugin smoke: an ungranted action was not refused with its action and principal named" >&2
   exit 1
 fi
+# Git Bash finds `made-mcp.exe` under either name, so ask about the host.
 GRANT_SCRIPT="scripts/made-grant.sh"
-[[ "${CI_BINARY}" == *.exe ]] && GRANT_SCRIPT="scripts/made-grant.cmd"
+command -v cygpath >/dev/null 2>&1 && GRANT_SCRIPT="scripts/made-grant.cmd"
 if ! response_contains 'made-mcp grant <store> --profile core' <<<"${CORE_LIST}" || ! response_contains "${GRANT_SCRIPT}" <<<"${CORE_LIST}"; then
   echo "MADE plugin smoke: the refusal did not name the terminal command, or discovery the plugin script" >&2
   exit 1
