@@ -84,12 +84,28 @@ fi
 mkdir -p "$install_dir"
 staged="$install_dir/.${binary_name}.tmp.$$"
 install -m 755 "$scratch/$binary_name" "$staged"
-mv -f "$staged" "$binary"
 
-actual=$(installed_version "$binary")
-[ "$actual" = "$version" ] || {
-  echo "MADE setup: installed binary reports '$actual', expected '$version'" >&2
+# Run it before it replaces a working one, and say why when it cannot start:
+# a system older than the release was built for fails here, not in the host.
+report=$("$staged" --version 2>&1) || {
+  rm -f "$staged"
+  echo "MADE setup: the downloaded made-mcp $version does not run on this system:" >&2
+  printf '%s\n' "$report" | sed 's/^/MADE setup:   /' >&2
+  case "$report" in
+    *GLIBC*)
+      echo "MADE setup: this system's C library is older than the release needs; build one here with:" >&2
+      echo "MADE setup:   cargo install made-mcp --version $version --locked" >&2
+      echo "MADE setup: and run setup again with MADE_MCP_BIN set to its absolute path" >&2
+      ;;
+  esac
   exit 1
 }
+actual=$(printf '%s\n' "$report" | sed -n '1s/^made-mcp \([^ ]*\).*/\1/p')
+[ "$actual" = "$version" ] || {
+  rm -f "$staged"
+  echo "MADE setup: downloaded binary reports '$actual', expected '$version'" >&2
+  exit 1
+}
+mv -f "$staged" "$binary"
 
 echo "MADE setup: installed and verified made-mcp $version at $binary"

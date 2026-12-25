@@ -273,7 +273,9 @@ if ! response_contains 'denied `cancel_ceremony`: principal `plugin-ci-host` hol
   echo "MADE plugin smoke: an ungranted action was not refused with its action and principal named" >&2
   exit 1
 fi
-if ! response_contains 'made-mcp grant <store> --profile core' <<<"${CORE_LIST}" || ! response_contains 'scripts/made-grant.sh' <<<"${CORE_LIST}"; then
+GRANT_SCRIPT="scripts/made-grant.sh"
+[[ "${CI_BINARY}" == *.exe ]] && GRANT_SCRIPT="scripts/made-grant.cmd"
+if ! response_contains 'made-mcp grant <store> --profile core' <<<"${CORE_LIST}" || ! response_contains "${GRANT_SCRIPT}" <<<"${CORE_LIST}"; then
   echo "MADE plugin smoke: the refusal did not name the terminal command, or discovery the plugin script" >&2
   exit 1
 fi
@@ -281,7 +283,7 @@ if ! response_contains '"authorization":{' <<<"${CORE_LIST}" || ! response_conta
   echo "MADE plugin smoke: discovery does not report the host's authority" >&2
   exit 1
 fi
-# The core listing is hundreds of kilobytes: a file, not an argument.
+# The core listing is over a hundred kilobytes: a file, not an argument.
 printf '%s\n' "${CORE_LIST}" >"${SMOKE_STATE_DIR}/core-list.jsonl"
 if ! python3 - "${SMOKE_STATE_DIR}/core-list.jsonl" <<'PY_AUTHORITY'
 import json, pathlib, sys

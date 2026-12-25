@@ -27,6 +27,7 @@ on:
       - "scripts/ci/made-plugin-bootstrap-windows.ps1"
       - "scripts/ci/made-plugin-smoke.sh"
       - "scripts/ci/package-made-console.sh"
+      - "scripts/ci/linux-glibc-floor.py"
       - "scripts/ci/install-protoc.sh"
       - "tests/plugin/**"
       - "crates/made-mcp/**"
@@ -107,9 +108,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
+          # The oldest hosted Linux on purpose: a binary only starts on
+          # systems whose glibc is at least the one it was linked against.
+          # The glibc floor step below holds whatever host replaces it.
+          - os: ubuntu-22.04
             label: linux-x86_64
-          - os: ubuntu-24.04-arm
+          - os: ubuntu-22.04-arm
             label: linux-arm64
           - os: macos-latest
             label: macos-arm64
@@ -135,7 +139,9 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5
         with:
-          shared-key: plugin-package
+          # Per host image: C objects cached on a newer one would bring its
+          # glibc requirement back.
+          shared-key: plugin-package-${{ matrix.os }}
 
       - name: Verify the co-located marketplace contract
         shell: bash
@@ -164,6 +170,13 @@ jobs:
       - name: Build and smoke-test the operator console candidate
         shell: bash
         run: bash scripts/ci/package-made-console.sh
+
+      - name: Prove the Linux binaries start on supported systems
+        if: runner.os == 'Linux'
+        run: |
+          python3 scripts/ci/linux-glibc-floor.py --self-test
+          python3 scripts/ci/linux-glibc-floor.py \
+            dist/plugin/made-mcp-v*-linux-gnu dist/console/made-console-v*-linux-gnu
 
       - name: Upload package as workflow artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

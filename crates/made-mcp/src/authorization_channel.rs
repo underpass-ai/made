@@ -17,5 +17,10 @@ pub const GRANT_COMMAND: &str = "made-mcp grant <store> --profile core | --actio
      [--grantee <principal>] [--scope global|ceremony:<id>|definition:<name>[@<version>]] \
      [--valid-until <rfc3339>] [--grant-id <id>] [--show]";
 
-/// The plugin wrapper that fills in the store and the policy.
-pub const GRANT_SCRIPT: &str = "scripts/made-grant.sh";
+/// The plugin wrapper that fills in the store and the policy, as this
+/// platform runs it: a native Windows host has no Bash to run the `.sh`.
+pub const GRANT_SCRIPT: &str = if cfg!(windows) {
+    "scripts/made-grant.cmd"
+} else {
+    "scripts/made-grant.sh"
+};

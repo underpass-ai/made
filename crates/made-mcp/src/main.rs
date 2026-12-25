@@ -206,9 +206,10 @@ async fn run_approve_guard(args: &[String]) -> i32 {
         eprintln!("made-mcp: usage: made-mcp {APPROVE_GUARD_USAGE}");
         return 2;
     };
-    let Some((policy_id, trusted_host_id)) =
-        terminal_policy_identity("approve-guard", "scripts/made-approve.sh")
-    else {
+    let Some((policy_id, trusted_host_id)) = terminal_policy_identity(
+        "approve-guard",
+        made_mcp::human_approval_source::TERMINAL_APPROVAL_SCRIPT,
+    ) else {
         return 2;
     };
     let command = match ApproveGuardCommand::new(

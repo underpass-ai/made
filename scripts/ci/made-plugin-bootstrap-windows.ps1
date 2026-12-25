@@ -113,6 +113,39 @@ try {
         throw "MADE Windows bootstrap: verified binary did not start through the registered native launcher"
     }
 
+    # The terminal commands a person runs: what setup left behind is enough to
+    # read the grants and reach the store, and neither a grant nor an approval
+    # is taken from a pipe.
+    if (-not (Get-ChildItem -Path $env:MADE_SETUP_CONFIG_ROOT -Filter *.evidence-key | Select-Object -First 1)) {
+        throw "MADE Windows bootstrap: setup did not create the evidence signing key"
+    }
+    $GrantCommand = Join-Path $TestPlugin "scripts\made-grant.cmd"
+    $ApproveCommand = Join-Path $TestPlugin "scripts\made-approve.cmd"
+    $ExportCommand = Join-Path $TestPlugin "scripts\made-export-evidence.cmd"
+    $Shown = (& $GrantCommand --show) -join "`n"
+    if ($LASTEXITCODE -ne 0 -or $Shown -notlike "*No grant names this principal*") {
+        throw "MADE Windows bootstrap: made-grant.cmd --show did not read the host's grants (exit $LASTEXITCODE): $Shown"
+    }
+    # Stop turns a native command's redirected stderr into a terminating error.
+    $ErrorActionPreference = "Continue"
+    $Refused = ("yes" | & $GrantCommand --profile core 2>&1 | Out-String)
+    $RefusedExit = $LASTEXITCODE
+    $NotApproved = ("yes" | & $ApproveCommand --ceremony none --guard none --role none --reason "two words" 2>&1 | Out-String)
+    $NotApprovedExit = $LASTEXITCODE
+    $ExportPath = Join-Path $Scratch "none.evidence.json"
+    $NotExported = (& $ExportCommand --ceremony none --out $ExportPath 2>&1 | Out-String)
+    $NotExportedExit = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
+    if ($RefusedExit -ne 2 -or $Refused -notlike "*interactive terminal*") {
+        throw "MADE Windows bootstrap: made-grant.cmd accepted piped input (exit $RefusedExit): $Refused"
+    }
+    if ($NotApprovedExit -ne 2 -or $NotApproved -notlike "*interactive terminal*") {
+        throw "MADE Windows bootstrap: made-approve.cmd accepted piped input (exit $NotApprovedExit): $NotApproved"
+    }
+    if ($NotExportedExit -ne 1 -or $NotExported -notlike "*could not export ceremony*") {
+        throw "MADE Windows bootstrap: made-export-evidence.cmd did not reach the engine (exit $NotExportedExit): $NotExported"
+    }
+
     $global:MadeBootstrapRequests = @()
     $env:MADE_SETUP_FORCE = "1"
     $env:MADE_FAKE_CURL_BAD_CHECKSUM = "1"

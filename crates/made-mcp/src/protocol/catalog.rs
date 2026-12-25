@@ -80,7 +80,7 @@ fn tool_catalog() -> Vec<Value> {
     let mut tools = grpc_tool_catalog();
     tools.push(tool_def(
         DISCOVER_CAPABILITIES_TOOL,
-        "Discover this server's version, active backend, executable tool catalog, capability groups, and artifact generators as machine-readable data.",
+        "Discover this server's version, active backend, executable tools, capability groups, and artifact generators as machine-readable data. Input schemas are in tools/list.",
         empty_object_schema(),
     ));
     tools.push(tool_def(

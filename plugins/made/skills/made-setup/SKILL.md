@@ -61,7 +61,8 @@ run and what to report.
    <plugin-root>/scripts/made-grant.sh --profile core
    ```
 
-   (`--actions <name,...>` for less; `--show` to read what is held.) Never
+   (`scripts\made-grant.cmd` on native Windows; the receipt prints the full
+   path. `--actions <name,...>` for less; `--show` to read what is held.) Never
    run it for them, pipe an answer into it, or widen the tool profile to
    issue a grant to yourself.
 6. **Report the receipt and ask for a new task.** Installed version and path,
@@ -71,7 +72,7 @@ run and what to report.
    server: discovery in the new task is what verifies the runtime.
 7. **Say what the launcher will do.** New sessions list the `core` tool
    profile and take human approvals from the person's terminal
-   (`scripts/made-approve.sh`). Both are overridden by
+   (`scripts/made-approve.sh`, `.cmd` on native Windows). Both are overridden by
    `MADE_MCP_TOOL_PROFILE` and `MADE_HUMAN_APPROVAL_SOURCE` in the host's MCP
    launch environment.
 

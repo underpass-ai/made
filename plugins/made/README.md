@@ -20,27 +20,29 @@ Four things the bundle does by default (since 0.11.0):
 - signs exports: `scripts/made-export-evidence.sh --ceremony <id> --out
   <file>`, verified anywhere with `made-mcp verify-evidence`.
 
+On native Windows the three commands are `made-grant.cmd`, `made-approve.cmd`
+and `made-export-evidence.cmd`.
+
 ## Install the current stable release
 
-The [0.12.0 release](https://github.com/underpass-ai/made/releases/tag/v0.12.0)
-is published, and the rolling `marketplace` branch also serves 0.12.0. Pin the
-tag to keep the plugin and executable matched until you change its source.
+The `marketplace` branch advances to a release only after all of its files are
+public. Setup installs the executable that matches the plugin's version.
 
 ```bash
-codex plugin marketplace add underpass-ai/made --ref v0.12.0
+codex plugin marketplace add underpass-ai/made --ref marketplace
 codex plugin add made@made
 ```
 
 ```text
-/plugin marketplace add underpass-ai/made@v0.12.0
+/plugin marketplace add underpass-ai/made@marketplace
 /plugin install made@made
 /made:setup
 ```
 
 Run `made-setup` in Codex or `/made:setup` in Claude Code, then start a new
 task. If `made` is already registered on `marketplace`, refresh that catalogue
-instead; if it is pinned to an older tag, inspect and replace its source before
-adding the pinned source above. Retain the existing SQLite path. The
+instead; if it is pinned to a tag, inspect and replace its source before
+adding the source above. Retain the existing SQLite path. The
 [installation guide](https://github.com/underpass-ai/made/blob/main/docs/plugins/README.md)
 covers registration and migration from the old catalogue.
 

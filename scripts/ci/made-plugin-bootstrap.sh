@@ -148,4 +148,32 @@ fi
   exit 1
 }
 
+# A release this system cannot run is refused with the loader's own words, and
+# the binary that was working stays in place.
+if [[ "${BINARY_NAME}" == "made-mcp" ]]; then
+  cat >"${SCRATCH}/too-new" <<'TOO_NEW'
+#!/bin/sh
+echo "made-mcp: /lib/libc.so.6: version \`GLIBC_9.99' not found (required by made-mcp)" >&2
+exit 1
+TOO_NEW
+  chmod +x "${SCRATCH}/too-new"
+  if UNRUNNABLE="$(MADE_SETUP_FORCE=1 \
+    MADE_INSTALL_DIR="${SCRATCH}/made/bin" \
+    MADE_FAKE_CURL_SOURCE="${SCRATCH}/too-new" \
+    MADE_FAKE_CURL_REQUESTS="${REQUESTS}" \
+    PATH="${TEST_PATH}" \
+    "${SCRATCH}/made/scripts/made-install-binary.sh" 2>&1)"; then
+    echo "MADE plugin bootstrap: accepted a binary this system cannot run" >&2
+    exit 1
+  fi
+  [[ "${UNRUNNABLE}" == *"GLIBC_9.99"* && "${UNRUNNABLE}" == *"cargo install made-mcp"* ]] || {
+    echo "MADE plugin bootstrap: did not say why the binary cannot run: ${UNRUNNABLE}" >&2
+    exit 1
+  }
+  "${INSTALLED}" --version | grep -F "made-mcp ${VERSION}" >/dev/null || {
+    echo "MADE plugin bootstrap: an unrunnable download replaced the working binary" >&2
+    exit 1
+  }
+fi
+
 echo "MADE marketplace bootstrap passed"

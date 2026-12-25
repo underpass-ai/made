@@ -707,6 +707,27 @@ mod tests {
             .all(|group| group["id"] != "integrator_loop"));
     }
 
+    /// Discovery is the first call the bundled skills make, so its whole
+    /// result — text and structured copies — has to fit in one tool
+    /// answer. In 0.12.1 the core profile's was 329 841 bytes, because it
+    /// repeated every input schema and the patterns' YAML.
+    #[tokio::test]
+    async fn core_discovery_stays_under_its_byte_budget() {
+        const CORE_DISCOVERY_BUDGET_BYTES: usize = 40_000;
+        let server = MadeMcpServer::fixture().with_tool_profile(ToolProfile::core());
+        let response = server
+            .handle_json_line(
+                r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"made_discover_capabilities","arguments":{}}}"#,
+            )
+            .await
+            .unwrap();
+        assert!(
+            response.len() <= CORE_DISCOVERY_BUDGET_BYTES,
+            "core discovery is {} bytes, over its {CORE_DISCOVERY_BUDGET_BYTES}-byte budget",
+            response.len()
+        );
+    }
+
     #[tokio::test]
     async fn full_profile_is_the_default_and_declares_nothing_hidden() {
         let server = MadeMcpServer::fixture();

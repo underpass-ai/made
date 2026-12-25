@@ -7,6 +7,36 @@ names, plans and some documentation errors. It is history, not current setup
 guidance. In particular, the plugin's data directory remains `underpass-made`
 even though the new catalogue identity is `made`.
 
+## Unreleased
+
+### Installing on more systems
+
+- The install guides no longer name a release. They use the `marketplace`
+  branch, which advances only after a release is fully published, and
+  `cargo install made-mcp --locked`. The README still installed 0.10.0 and then
+  asked for `made-grant.sh`, which that release does not have. The marketplace
+  contract check now refuses a pinned version in those guides.
+- The Linux executables start on glibc 2.34 and later: RHEL 9, Amazon Linux
+  2023, Debian 12 and Ubuntu 22.04. 0.12.1 needed glibc 2.39 and failed on all
+  of them. Packaging refuses a binary that needs more.
+- Setup runs the downloaded executable before it replaces the installed one,
+  and prints the loader's message when it cannot start.
+- Native Windows gains `made-grant.cmd`, `made-approve.cmd` and
+  `made-export-evidence.cmd`. Without the first, a Windows plugin install could
+  not give the host any authority. Setup there also creates the evidence
+  signing key and prints the grants the host holds, as it does elsewhere, and
+  refusals and help name the `.cmd` commands.
+
+### A smaller discovery answer
+
+- `made_discover_capabilities` no longer repeats each tool's `input_schema`
+  or the design patterns' `definition_fragment_yaml`. Both stay in
+  `tools/list`, which the new `tool_schemas` field names. Under the `core`
+  profile the answer falls from 329 841 to 36 995 bytes, and a test holds it
+  under 40 000.
+- What to do: a host that read a schema or a pattern's YAML from discovery
+  reads it from `tools/list`.
+
 ## 0.12.1 — 2026-11-30
 
 ### Fixed

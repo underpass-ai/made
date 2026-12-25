@@ -37,34 +37,42 @@ made-mcp verify-evidence pr-1.evidence.json --public-key <the key setup printed>
 # chain: intact · head: matches · signature: valid · verdict: sound
 ```
 
-Terminal approvals, terminal grants, tool profiles and evidence bundles are
-new in 0.11.0; 0.10.0 and earlier record relayed approvals, grant through MCP
-and list the full catalog. See [0.11.0](CHANGELOG.md#0110--2026-11-18).
+Terminal approvals, terminal grants, tool profiles and evidence bundles need
+0.11.0 or later. See [0.11.0](CHANGELOG.md#0110--2026-11-18).
 
 ## Start locally
 
-These guides describe **0.10.0**. Install the plugin from the published tag
-so its skills, setup scripts and executable use the same release:
+Install the plugin from the `marketplace` branch, which moves to a release only
+after every one of its files is published. In Claude Code:
+
+```text
+/plugin marketplace add underpass-ai/made@marketplace
+/plugin install made@made
+/made:setup
+```
+
+In Codex, then run `made-setup`:
 
 ```bash
-codex plugin marketplace add underpass-ai/made --ref v0.10.0
+codex plugin marketplace add underpass-ai/made --ref marketplace
 codex plugin add made@made
 ```
 
-Run `made-setup`, then start a new task. Setup downloads and verifies the
-release binary, configures authorization and a persistent search cursor key,
-and bootstraps the local SQLite store. Cargo is not required. The
-[plugin guide](docs/plugins/README.md) covers Claude Code, Windows and updates.
-The rolling `marketplace` branch also serves 0.10.0, so an existing
-registration on that branch updates by refreshing it.
+Setup downloads and verifies the release binary for Linux, macOS (Apple
+silicon) or Windows, configures authorization and a persistent search cursor
+key, and bootstraps the local SQLite store. Cargo is not required. The
+[plugin guide](docs/plugins/README.md) covers Windows, updates and pinning one
+release.
 
-Bootstrap grants nothing: the agent's session holds no authority until you
-give it some, from your own terminal, and it cannot grant itself (since
-0.11.0; earlier releases grant through MCP instead):
+Setup grants nothing: the agent's session holds no authority until you give it
+some, from your own terminal, and it cannot grant itself. Setup ends by
+printing the command with its full path; run it, then start a new task:
 
 ```bash
-plugins/made/scripts/made-grant.sh --profile core   # the ordinary route, 22 actions, shown and confirmed
+<plugin-root>/scripts/made-grant.sh --profile core   # the ordinary route, 22 actions, shown and confirmed
 ```
+
+On Windows the same commands end in `.cmd`, in releases after 0.12.1.
 
 Discovery then lists what the host holds under `authorization`, and a
 refused call names the action, the principal and how a grant is issued rather
@@ -73,14 +81,14 @@ than a bare decision id.
 For manual MCP registration, install the matching binary:
 
 ```bash
-cargo install made-mcp --version 0.10.0 --locked
+cargo install made-mcp --locked
 made-mcp --version
 ```
 
 Then follow the [local setup guide](docs/embedded/README.md#register-mcp)
 to bootstrap authorization and register the command with all required
 configuration. Checksummed
-[release binaries](https://github.com/underpass-ai/made/releases/tag/v0.10.0)
+[release binaries](https://github.com/underpass-ai/made/releases/latest)
 avoid the Rust toolchain. To embed the engine in Rust, start with the
 [complete library example](docs/embedded/rust.md).
 

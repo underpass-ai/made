@@ -6,20 +6,23 @@ For an in-process engine, see [Rust embedding](rust.md).
 
 ## Install a binary
 
-These instructions target the published **0.10.0** release. For a development
+These instructions follow the latest published release. For a development
 checkout, use the source route below and verify its manifest version before
 registering the binary.
 
 ```bash
-cargo install made-mcp --version 0.10.0 --locked
+cargo install made-mcp --locked
 made-mcp --version
 ```
 
 Cargo's default features include the embedded and gRPC backends. Alternatively
-choose the 0.10.0 executable and its SHA-256 file for your platform from the
-[0.10.0 release](https://github.com/underpass-ai/made/releases/tag/v0.10.0).
+choose the executable and its SHA-256 file for your platform from the
+[latest release](https://github.com/underpass-ai/made/releases/latest).
 Check the digest before running it. The plugin's setup adapter automates this
-for Linux x86_64/arm64, macOS arm64 and Windows x86_64.
+for Linux x86_64/arm64, macOS arm64 and Windows x86_64. Which Linux systems the
+published executable starts on is in the
+[support matrix](../operations/support-matrix.md#build-and-deployment-inputs);
+on an older one, use Cargo.
 
 ## Test a source candidate
 
@@ -35,8 +38,7 @@ export MADE_MCP_BIN="${MADE_CANDIDATE_TARGET}/release/made-mcp"
 
 Use the reported Cargo target directory; it may be outside the checkout. On
 native Windows the executable ends in `made-mcp.exe`. The build must report
-the version in that checkout's `Cargo.toml` and plugin manifest (0.10.0 at the
-release tag). Register this absolute path manually, or set `MADE_MCP_BIN`
+the version in that checkout's `Cargo.toml` and plugin manifest. Register this absolute path manually, or set `MADE_MCP_BIN`
 to it in the plugin's host launch environment before starting a new task.
 An export in an unrelated shell does not configure a running desktop host.
 See [local plugin testing](../plugins/README.md#test-a-local-candidate).
@@ -154,7 +156,8 @@ who could have written it:
   `definition:<name>[@<version>]`; `--grantee` names another principal;
   `--valid-until` expires it; `--grant-id` fixes the id a later revocation
   names. `--show` reads what a principal holds and asks nothing. The plugin
-  wraps the command as `scripts/made-grant.sh`, and its setup prints the
+  wraps the command as `scripts/made-grant.sh` (`scripts\made-grant.cmd` on
+  native Windows), and its setup prints the
   `--show` lines in the receipt. Exit codes: `0` recorded or shown, `3`
   declined, `2` usage or not a terminal, `1` the store or the policy refused.
 - **The MCP session.** `made_issue_authorization_grant` issues the same grant
