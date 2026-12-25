@@ -40,6 +40,19 @@ pub enum ArtifactStoreError {
 }
 
 impl ArtifactStoreError {
+    /// A read that starts beyond the last byte. The offset is the
+    /// caller's to fix, so it is an argument out of range and not the
+    /// upload cursor of [`Self::UnexpectedOffset`].
+    #[must_use]
+    pub fn read_past_end(size: u64, offset: u64) -> Self {
+        Self::Invalid(DomainError::OutOfRange {
+            field: "artifact.offset",
+            value: offset as f64,
+            min: 0.0,
+            max: size as f64,
+        })
+    }
+
     /// Wrap an underlying failure that made storage unreachable: a connect
     /// timeout, a pool exhaustion, a decode error. The detail is what lets a
     /// CI failure be diagnosed without reproducing it locally.

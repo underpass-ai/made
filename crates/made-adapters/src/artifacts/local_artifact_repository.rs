@@ -414,7 +414,7 @@ impl LocalArtifactRepository {
             let size = record.artifact.size_bytes().get();
             let offset = request.offset.get();
             if offset > size {
-                return Err(unexpected_offset(size, offset));
+                return Err(ArtifactStoreError::read_past_end(size, offset));
             }
             let mut file =
                 File::open(self.layout.blob(&record.artifact)).map_err(storage_failure)?;

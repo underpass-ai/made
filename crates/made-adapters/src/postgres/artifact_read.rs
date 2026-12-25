@@ -21,10 +21,7 @@ impl PostgresArtifactStore {
         let size = record.artifact.size_bytes().get();
         let offset = request.offset.get();
         if offset > size {
-            return Err(ArtifactStoreError::UnexpectedOffset {
-                expected: size,
-                actual: offset,
-            });
+            return Err(ArtifactStoreError::read_past_end(size, offset));
         }
         let end = offset
             .saturating_add(u64::from(request.max_bytes.get()))

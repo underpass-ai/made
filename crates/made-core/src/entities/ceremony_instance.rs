@@ -489,10 +489,14 @@ impl CeremonyInstance {
         self.completed_at
     }
 
+    /// Completion ends the ceremony whatever it went through before: a
+    /// pause and a resume leave an explicit running phase behind, and it
+    /// does not outlive `completed_at`. Only an explicit end sealed in
+    /// the journal keeps its own reason.
     #[must_use]
     pub fn lifecycle(&self) -> CeremonyLifecycle {
         self.completed_at
-            .filter(|_| !self.lifecycle.is_explicit())
+            .filter(|_| !self.lifecycle.is_ended())
             .map_or_else(|| self.lifecycle.clone(), CeremonyLifecycle::completed)
     }
     #[must_use]

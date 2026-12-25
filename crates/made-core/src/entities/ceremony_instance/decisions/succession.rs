@@ -37,10 +37,10 @@ impl CeremonyInstance {
                 })
             };
         }
-        if self.lifecycle.phase() != CeremonyLifecyclePhase::Paused {
+        if self.lifecycle().phase() != CeremonyLifecyclePhase::Paused {
             return Err(DomainError::LifecycleRefused {
                 operation: "plan_successor",
-                phase: self.lifecycle.phase(),
+                phase: self.lifecycle().phase(),
             });
         }
         if plan.budget() == BudgetDisposition::TransferRemaining {

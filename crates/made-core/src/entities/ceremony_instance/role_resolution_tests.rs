@@ -368,3 +368,43 @@ fn pending_records_do_not_reserve_but_completed_repeat_history_does() {
     )
     .is_err());
 }
+
+/// Reusing the identity is not a race: no later read of the session
+/// makes the same call succeed, so it is not reported as a conflict.
+#[test]
+fn a_renewal_identity_reused_with_other_content_is_refused_for_good() {
+    let definition = definition(false);
+    let mut instance = instance(&definition);
+    let events = start(&instance, &definition, "step_a", None, "renewal-reuse").unwrap();
+    instance.apply(&events[0]);
+    let step_id = step("step_a");
+    let renew = |ttl_ms: u64| {
+        CeremonyCommand::RenewStepLease(RenewStepLease {
+            request: Some(crate::value_objects::StepLeaseRenewalRequest {
+                id: crate::value_objects::IdempotencyKey::new("renew-1").unwrap(),
+                ttl: crate::value_objects::DurationMs::from_millis(ttl_ms),
+            }),
+            step_id: step_id.clone(),
+            claim_fence: instance.step_claim_fence(&step_id).unwrap(),
+            lease_owner_id: LeaseOwnerId::new("runner").unwrap(),
+            expected_expires_at: instance
+                .step_record(&step_id)
+                .unwrap()
+                .effective_lease_expires_at()
+                .unwrap(),
+            expires_at: datetime!(2026-09-18 12:02:00 UTC),
+            now: datetime!(2026-09-18 12:00:30 UTC),
+        })
+    };
+    let (first, other) = (renew(90_000), renew(30_000));
+    let accepted = instance.decide(&first, &definition).unwrap();
+    instance.apply(&accepted[0]);
+
+    assert!(instance.decide(&first, &definition).unwrap().is_empty());
+    assert_eq!(
+        instance.decide(&other, &definition),
+        Err(DomainError::InvariantViolated {
+            reason: "lease renewal request id was already used with different content"
+        })
+    );
+}

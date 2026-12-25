@@ -9,7 +9,7 @@ pub(super) fn grant_schema() -> Value {
         "properties":{
             "grant_id":string_schema("Stable grant identity; retries must preserve its contents."),
             "grantee_id":string_schema("Principal receiving authority. Issuer identity comes from the authenticated channel."),
-            "actions":{"type":"array","minItems":1,"maxItems":100,"uniqueItems":true,"items":{"type":"string","enum":GRANT_ACTIONS}},
+            "actions":{"type":"array","minItems":1,"maxItems":GRANT_ACTIONS.len(),"uniqueItems":true,"items":{"type":"string","enum":GRANT_ACTIONS}},
             "scope":scope_schema(),
             "valid_from":string_schema("Inclusive RFC3339 validity start."),
             "valid_until":string_schema("Exclusive RFC3339 validity end; omit for no expiry."),
@@ -57,4 +57,17 @@ pub(super) fn decisions_schema() -> Value {
         "after_decision_id":string_schema("Exclusive decision cursor returned by the previous page."),
         "limit":{"type":"integer","minimum":1,"maximum":500}
     }})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_grant_can_name_every_action_it_offers() {
+        let schema = grant_schema();
+        let actions = &schema["properties"]["actions"];
+        let offered = actions["items"]["enum"].as_array().unwrap().len();
+        assert_eq!(actions["maxItems"], offered);
+    }
 }

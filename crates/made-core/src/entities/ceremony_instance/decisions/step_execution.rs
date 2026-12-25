@@ -50,7 +50,11 @@ impl CeremonyInstance {
             })?;
         if !record.can_be_started_at(command.now) {
             return Err(DomainError::InvariantViolated {
-                reason: "step lease is still active",
+                reason: match record.status() {
+                    StepStatus::Completed => "step is already completed",
+                    StepStatus::Cancelled => "step was cancelled",
+                    _ => "step lease is still active",
+                },
             });
         }
         let attempt = record.next_start_attempt()?;
