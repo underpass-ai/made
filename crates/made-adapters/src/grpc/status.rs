@@ -62,8 +62,10 @@ pub fn artifact_error_to_status(error: ArtifactStoreError) -> Status {
         | ArtifactStoreError::InvalidCursor => Status::invalid_argument(message),
         ArtifactStoreError::UploadCommitted
         | ArtifactStoreError::UploadAborted
+        // The key is spent on other content: nobody was raced, and
+        // `aborted` would invite a retry that can never win.
+        | ArtifactStoreError::IdempotencyConflict
         | ArtifactStoreError::Tombstoned => Status::failed_precondition(message),
-        ArtifactStoreError::IdempotencyConflict => Status::aborted(message),
         ArtifactStoreError::AccessDenied => Status::permission_denied(message),
         ArtifactStoreError::StorageUnavailable { .. } | ArtifactStoreError::InvalidBackup => {
             Status::unavailable(message)

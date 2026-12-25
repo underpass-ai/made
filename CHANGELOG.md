@@ -37,6 +37,39 @@ even though the new catalogue identity is `made`.
 - What to do: a host that read a schema or a pattern's YAML from discovery
   reads it from `tools/list`.
 
+### Fixed
+
+- A ceremony that was paused and resumed now ends when it completes. It
+  stayed `running` with no `ended_at`, so its integrator kept waiting, it
+  still accepted a pause or a cancel, and a deadline could mark it as
+  expired. No stored event or snapshot changes: journals written before
+  this fix read as `ended`/`completed` too, unless they already sealed a
+  later cancellation or deadline, which keeps its reason.
+- A line on stdin that is not UTF-8 no longer stops `made-mcp`. It gets a
+  JSON-RPC parse error (`-32700`) and the server keeps serving.
+- `made-mcp` answers the MCP `ping` request with an empty result instead of
+  `-32601`.
+- A `steps_completed:n` guard that asks for more steps than its source state
+  has is refused in sequential states too, as it already was in concurrent
+  ones. Such a definition published, and its ceremony waited forever.
+  One already published still lists, starts and can be cancelled. Reading it
+  back with `made_get_ceremony_definition` is refused with the same error,
+  because that YAML could no longer be published.
+- `made-mcp grant` and `made-mcp approve-guard` exit with `2` when there is
+  no terminal and `1` when the store or the policy refuses, as documented.
+  `grant` had them the other way round and `approve-guard` answered `1` to
+  both.
+- `made-mcp export-evidence` and `made-mcp approve-guard` refuse a path that
+  holds no store instead of creating an empty one there.
+- One `made_issue_authorization_grant` call can name every action it offers;
+  its schema stopped at 100 of them.
+- Errors that no retry can fix no longer say `retryable: true`: an artifact
+  idempotency key or a lease renewal id reused with other content, a chunk at
+  the wrong offset, and an upload already committed or aborted. Over gRPC the
+  two reused identities answer `FAILED_PRECONDITION` instead of `ABORTED`.
+  Reading an artifact past its end names the valid range, and claiming a
+  completed step says that it is completed.
+
 ### Security
 
 - Every dependency moves to its newest compatible release, which closes

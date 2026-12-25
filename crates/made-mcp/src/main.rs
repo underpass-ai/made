@@ -70,12 +70,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
 
-    for line in stdin.lock().lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        if let Some(response) = server.handle_json_line(&line).await {
+    for line in stdin.lock().split(b'\n') {
+        if let Some(response) = server.handle_line_bytes(&line?).await {
             writeln!(stdout, "{response}")?;
             stdout.flush()?;
         }
@@ -172,7 +168,7 @@ const APPROVE_GUARD_USAGE: &str =
 #[cfg(feature = "embedded")]
 async fn run_approve_guard(args: &[String]) -> i32 {
     use made_mcp::approve_guard_command::{
-        ApproveGuardCommand, ApproveGuardOutcome, StdioTerminal,
+        ApproveGuardCommand, ApproveGuardOutcome, StdioTerminal, NOT_INTERACTIVE,
     };
 
     let Some((store, flags)) = args.split_first() else {
@@ -232,9 +228,17 @@ async fn run_approve_guard(args: &[String]) -> i32 {
         Ok(ApproveGuardOutcome::Declined) => 3,
         Err(error) => {
             eprintln!("made-mcp: approve-guard: {error}");
-            1
+            refusal_exit_code(&error, NOT_INTERACTIVE)
         }
     }
+}
+
+/// `2` when the command was run where no person can answer, which is
+/// the caller's to fix; `1` when the store, the policy or the engine
+/// refused.
+#[cfg(feature = "embedded")]
+fn refusal_exit_code(error: &str, not_interactive: &str) -> i32 {
+    i32::from(error == not_interactive) + 1
 }
 
 /// The policy and trusted host a terminal command acts as: the same
@@ -303,7 +307,7 @@ async fn run_grant(args: &[String]) -> i32 {
         Ok(GrantOutcome::Declined) => 3,
         Err(error) => {
             eprintln!("made-mcp: grant: {error}");
-            i32::from(error != NOT_INTERACTIVE) + 1
+            refusal_exit_code(&error, NOT_INTERACTIVE)
         }
     }
 }

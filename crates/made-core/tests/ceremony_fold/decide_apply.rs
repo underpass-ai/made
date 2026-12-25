@@ -1044,3 +1044,40 @@ fn a_second_opening_leaves_the_session_untouched() {
 
     assert_eq!(applied, instance);
 }
+
+/// A finished step has no lease to wait for, so its refusal does not
+/// send the caller off to wait for one.
+#[test]
+fn a_completed_step_is_refused_as_completed_and_not_as_leased() {
+    let definition = definition();
+    let mut instance = with_plan_in_progress(&definition);
+    let fence = instance.step_claim_fence(&step("plan")).unwrap();
+    instance
+        .apply_step_result(
+            &definition,
+            &step("plan"),
+            fence,
+            StepResult::completed(readiness(true)).unwrap(),
+            at(1),
+        )
+        .unwrap();
+
+    let refused = instance.decide(
+        &CeremonyCommand::StartStep(StartStep {
+            role_id: None,
+            step_id: step("plan"),
+            lease: lease("plan-again", at(60)),
+            now: at(60),
+            max_parallel_ceiling: made_core::value_objects::MaxParallel::SERVER_MAX,
+            budget_reservation_id: None,
+        }),
+        &definition,
+    );
+
+    assert_eq!(
+        refused,
+        Err(DomainError::InvariantViolated {
+            reason: "step is already completed"
+        })
+    );
+}

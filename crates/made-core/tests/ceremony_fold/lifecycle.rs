@@ -2,16 +2,20 @@ use made_core::entities::ceremony_commands::{
     ApplyExecutionReceiptResult, ApplyStepResult, CancelCeremony, EnforceCeremonyDeadlines,
     PauseCeremony, ResumeCeremony, StartStep,
 };
-use made_core::entities::ceremony_events::{CeremonyCompleted, ExecutionReceiptLinked};
+use made_core::entities::ceremony_events::{
+    CeremonyCancelled, CeremonyCompleted, CeremonyPaused, ExecutionReceiptLinked,
+};
 use made_core::entities::{CeremonyCommand, CeremonyDefinition, CeremonyEvent, CeremonyInstance};
 use made_core::error::DomainError;
 use made_core::value_objects::{
-    CeremonyEndReason, CeremonyLifecyclePhase, CeremonyTimeout, DurationMs, ExecutionOperationId,
-    ExecutionReceiptId, ExecutionReceiptLink, ExecutionReceiptLinkKind, LifecycleReason,
-    MaxParallel, StateTimeout, StepClaimFence, StepOutput, StepResult, StepStatus,
+    AuditActorKind, CeremonyEndReason, CeremonyLifecyclePhase, CeremonyTimeout, DurationMs,
+    ExecutionOperationId, ExecutionReceiptId, ExecutionReceiptLink, ExecutionReceiptLinkKind,
+    LifecycleReason, MaxParallel, StateTimeout, StepClaimFence, StepOutput, StepResult, StepStatus,
 };
 
-use super::fixture::{at, definition, lease, opened, readiness, role, state, step, OPENED_AT};
+use super::fixture::{
+    at, definition, guard, lease, opened, readiness, role, state, step, trigger, OPENED_AT,
+};
 
 fn apply(instance: &mut CeremonyInstance, events: &[CeremonyEvent]) {
     for event in events {
@@ -746,4 +750,122 @@ fn an_adoption_rejects_a_contradictory_direct_link_or_producer_fence() {
             what: "execution_receipt_adoption"
         })
     ));
+}
+
+fn paused_and_resumed(instance: &mut CeremonyInstance, definition: &CeremonyDefinition) {
+    claim_plan(instance);
+    for command in [
+        CeremonyCommand::PauseCeremony(PauseCeremony {
+            reason: LifecycleReason::new("operator hold").unwrap(),
+            now: at(1),
+        }),
+        CeremonyCommand::ResumeCeremony(ResumeCeremony { now: at(2) }),
+    ] {
+        let events = instance.decide(&command, definition).unwrap();
+        assert_eq!(events.len(), 1);
+        apply(instance, &events);
+    }
+}
+
+fn completed_at_minute_four(instance: &mut CeremonyInstance, definition: &CeremonyDefinition) {
+    let fence = instance.step_claim_fence(&step("plan")).unwrap();
+    instance
+        .apply_step_result(
+            definition,
+            &step("plan"),
+            fence,
+            StepResult::completed(readiness(true)).unwrap(),
+            at(3),
+        )
+        .unwrap();
+    instance
+        .approve_guard(
+            definition,
+            &guard("human_approved"),
+            role("facilitator"),
+            AuditActorKind::Human,
+            at(3),
+        )
+        .unwrap();
+    instance
+        .apply_transition(definition, &trigger("abandon"), at(4))
+        .unwrap();
+}
+
+#[test]
+fn a_resumed_ceremony_that_completes_has_ended() {
+    let definition = definition()
+        .with_ceremony_timeout(CeremonyTimeout::new(DurationMs::from_millis(600_000)).unwrap());
+    let mut instance = opened(&definition);
+    paused_and_resumed(&mut instance, &definition);
+    completed_at_minute_four(&mut instance, &definition);
+
+    let lifecycle = instance.lifecycle();
+    assert_eq!(lifecycle.phase(), CeremonyLifecyclePhase::Ended);
+    assert_eq!(lifecycle.end_reason(), Some(CeremonyEndReason::Completed));
+    assert_eq!(lifecycle.changed_at(), Some(at(4)));
+    assert!(!instance.admits_new_work());
+
+    let hold = LifecycleReason::new("too late").unwrap();
+    for command in [
+        CeremonyCommand::PauseCeremony(PauseCeremony {
+            reason: hold.clone(),
+            now: at(5),
+        }),
+        CeremonyCommand::ResumeCeremony(ResumeCeremony { now: at(5) }),
+        CeremonyCommand::CancelCeremony(CancelCeremony {
+            reason: hold,
+            now: at(5),
+        }),
+    ] {
+        assert!(matches!(
+            instance.decide(&command, &definition),
+            Err(DomainError::LifecycleRefused {
+                phase: CeremonyLifecyclePhase::Ended,
+                ..
+            })
+        ));
+    }
+    assert!(instance
+        .decide(
+            &CeremonyCommand::EnforceCeremonyDeadlines(EnforceCeremonyDeadlines { now: at(60) }),
+            &definition,
+        )
+        .unwrap()
+        .is_empty());
+}
+
+/// Journals written before a resumed ceremony could end may hold a
+/// pause sealed after the completion. They still read as completed; an
+/// explicit end sealed there keeps the reason the journal recorded.
+#[test]
+fn a_journal_with_lifecycle_events_after_completion_still_reads_as_ended() {
+    let definition = definition();
+    let mut completed = opened(&definition);
+    paused_and_resumed(&mut completed, &definition);
+    completed_at_minute_four(&mut completed, &definition);
+
+    let mut paused = completed.clone();
+    paused.apply(&CeremonyEvent::CeremonyPaused(CeremonyPaused {
+        reason: LifecycleReason::new("sealed too late").unwrap(),
+        paused_at: at(5),
+    }));
+    let mut cancelled = completed.clone();
+    cancelled.apply(&CeremonyEvent::CeremonyCancelled(CeremonyCancelled {
+        reason: LifecycleReason::new("sealed too late").unwrap(),
+        cancelled_at: at(5),
+    }));
+
+    for (instance, reason) in [
+        (completed, CeremonyEndReason::Completed),
+        (paused, CeremonyEndReason::Completed),
+        (cancelled, CeremonyEndReason::Cancelled),
+    ] {
+        let encoded = serde_json::to_value(&instance).unwrap();
+        let snapshot: CeremonyInstance = serde_json::from_value(encoded).unwrap();
+        assert_eq!(snapshot, instance);
+        assert!(snapshot.is_ended());
+        assert!(!snapshot.is_paused());
+        assert_eq!(snapshot.lifecycle().end_reason(), Some(reason));
+    }
 }

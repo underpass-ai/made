@@ -20,8 +20,9 @@
 //! dependency-boundary job lints exactly that build without `protoc`
 //! installed. This crate already depends on both, for exactly this kind
 //! of comparison.
-use made_adapters::grpc::domain_error_to_status;
+use made_adapters::grpc::{artifact_error_to_status, domain_error_to_status};
 use made_core::error::DomainError;
+use made_core::ports::ArtifactStoreError;
 
 use made_mcp::protocol::ToolError;
 
@@ -129,4 +130,24 @@ fn a_lost_race_is_retryable_on_both_arms() {
     };
     assert!(ToolError::from(domain_error_to_status(error.clone())).is_retryable());
     assert!(ToolError::from(error).is_retryable());
+}
+
+/// An upload that was reused, finished or sent out of order is not a
+/// race: the same call earns the same answer every time, on both arms.
+#[test]
+fn an_artifact_call_that_can_never_succeed_does_not_invite_a_retry() {
+    for error in [
+        ArtifactStoreError::UnexpectedOffset {
+            expected: 50,
+            actual: 999,
+        },
+        ArtifactStoreError::UploadCommitted,
+        ArtifactStoreError::UploadAborted,
+        ArtifactStoreError::IdempotencyConflict,
+    ] {
+        let over_the_wire = ToolError::from(artifact_error_to_status(error.clone()));
+        let in_process = ToolError::from(error.clone());
+        assert_eq!(over_the_wire.code(), in_process.code(), "{error:?}");
+        assert!(!in_process.is_retryable(), "{error:?}");
+    }
 }
