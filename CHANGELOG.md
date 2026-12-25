@@ -7,6 +7,24 @@ names, plans and some documentation errors. It is history, not current setup
 guidance. In particular, the plugin's data directory remains `underpass-made`
 even though the new catalogue identity is `made`.
 
+## Unreleased
+
+### Security
+
+- Every dependency moves to its newest compatible release, which closes
+  the advisories open against 0.12.1: `serde_json` 1.0.157
+  (RUSTSEC-2026-0649, -0650 and -0659; -0650 is a stack overflow while
+  parsing untrusted input), `url` 2.5.9 (RUSTSEC-2026-0592),
+  `quinn-proto` 0.11.19 (RUSTSEC-2026-0338..0342, -0523, -0524) and
+  `quinn-udp` 0.5.16 (RUSTSEC-2026-0538). The yanked `serde` 1.0.229 and
+  `pin-project-lite` 0.2.17 leave the lockfile.
+- `ed25519-dalek` moves to 3.0 and `async-nats` is built without its
+  `nkeys` feature, so `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620) leaves
+  the graph. That defect needs a nightly compiler and the AVX-512 backend,
+  which MADE does not use. Evidence keys and signatures do not change: a
+  test pins them to the RFC 8032 vector. MADE never configured an NKey or
+  a credentials file for NATS, so its connections do not change either.
+
 ## 0.12.1 — 2026-11-30
 
 ### Fixed
