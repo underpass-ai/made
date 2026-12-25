@@ -17,6 +17,7 @@ use crate::value_objects::{
 };
 
 mod aggregation;
+mod counted_joins;
 mod cycles;
 mod global_completion;
 mod reachability;
@@ -53,6 +54,7 @@ impl CeremonyDefinitionParts<'_> {
         state_repeat_exhaustion::collect(self, findings);
         self.collect_role_findings(findings);
         self.collect_concurrent_state_findings(findings);
+        counted_joins::collect(self, findings);
         self.collect_reachability_findings(findings);
         self.collect_global_completion_findings(findings);
     }
@@ -473,26 +475,6 @@ impl CeremonyDefinitionParts<'_> {
                         reason: "concurrent ceremony state requires an outgoing join guard",
                     },
                 ));
-            }
-            for transition in outgoing {
-                for guard_name in transition.required_guards() {
-                    let Some(guard) = self.guards.get(guard_name) else {
-                        continue;
-                    };
-                    if let GuardCondition::StepsCompleted(count) = guard.condition() {
-                        if count.get() as usize > steps.len() {
-                            findings.push(CeremonyValidationFinding::error(
-                                CeremonyValidationLocus::guard(guard_name.clone()),
-                                DomainError::OutOfRange {
-                                    field: "join_step_count",
-                                    value: f64::from(count.get()),
-                                    min: 1.0,
-                                    max: steps.len() as f64,
-                                },
-                            ));
-                        }
-                    }
-                }
             }
         }
     }

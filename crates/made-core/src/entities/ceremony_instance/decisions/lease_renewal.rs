@@ -25,8 +25,10 @@ impl CeremonyInstance {
                     || accepted.claim_fence != command.claim_fence
                     || accepted.lease_owner_id != command.lease_owner_id
                 {
-                    return Err(DomainError::Conflict {
-                        what: "step_lease_renewal_request",
+                    // Not a race: the identity is spent, and reading
+                    // the session again will not free it.
+                    return Err(DomainError::InvariantViolated {
+                        reason: "lease renewal request id was already used with different content",
                     });
                 }
                 // Replay is a receipt of the earlier acceptance, not new authority.

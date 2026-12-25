@@ -36,6 +36,7 @@ use made_core::value_objects::{
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
+use crate::existing_store::require_existing_store;
 use crate::terminal::Terminal;
 
 mod grant_arguments;
@@ -301,12 +302,7 @@ impl GrantCommand {
 }
 
 fn open_policy_store(store: &Path) -> Result<Arc<dyn AuthorizationPolicyStorePort>, String> {
-    if !store.exists() {
-        return Err(format!(
-            "no store at `{}`; bootstrap it first (the plugin's made-setup does)",
-            store.display()
-        ));
-    }
+    require_existing_store(store)?;
     Ok(Arc::new(
         SqliteAuthorizationPolicyStore::open(store)
             .map_err(|error| format!("could not open the authorization policy: {error}"))?,

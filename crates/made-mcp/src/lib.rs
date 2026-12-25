@@ -16,6 +16,8 @@ pub mod backend;
 pub mod embedded;
 #[cfg(feature = "embedded")]
 pub mod evidence_command;
+#[cfg(feature = "embedded")]
+mod existing_store;
 pub mod fixture;
 #[cfg(feature = "embedded")]
 pub mod grant_command;

@@ -11,6 +11,7 @@ use made_adapters::artifacts::{
 use made_adapters::artifacts::{SqliteArtifactBackupService, SqliteBackupService};
 use made_app::artifacts::ArtifactService;
 use made_app::services::AuthorizationOperationScope;
+use made_core::error::DomainError;
 use made_core::ports::{
     ArtifactByteOffset, ArtifactChunkLimit, ArtifactIdempotencyKey, ArtifactPageLimit,
     ArtifactRetentionActor, ArtifactRetentionPolicy, ArtifactStoreError, ArtifactStorePort,
@@ -1394,5 +1395,34 @@ async fn retention_is_dry_run_first_and_gc_requires_an_unexpired_lease() {
             )
             .await,
         Err(ArtifactStoreError::AccessDenied)
+    );
+}
+
+/// The offset of a read is the caller's to fix, and the refusal says
+/// which offsets exist instead of talking about an upload.
+#[tokio::test]
+async fn a_read_past_the_end_names_the_range_it_missed() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = LocalArtifactStore::open(directory.path()).unwrap();
+    let bytes = b"fifty bytes, more or less";
+    let artifact = upload(&store, bytes, "read-past-end").await;
+    let read = |offset: u64| {
+        store.read_chunk(ReadArtifactChunk {
+            artifact_id: artifact.artifact_id().clone(),
+            offset: ArtifactByteOffset::new(offset),
+            max_bytes: ArtifactChunkLimit::new(1024).unwrap(),
+        })
+    };
+
+    let at_the_end = read(bytes.len() as u64).await.unwrap();
+    assert!(at_the_end.bytes.is_empty());
+    assert_eq!(
+        read(999).await,
+        Err(ArtifactStoreError::Invalid(DomainError::OutOfRange {
+            field: "artifact.offset",
+            value: 999.0,
+            min: 0.0,
+            max: bytes.len() as f64,
+        }))
     );
 }

@@ -172,6 +172,7 @@ impl ApproveGuardCommand {
     }
 
     fn compose(&self) -> Result<(EmbeddedMade, TrustedHostAuthorizationGate), String> {
+        crate::existing_store::require_existing_store(&self.store)?;
         let made = EmbeddedMade::open(&self.store).map_err(|error| {
             format!(
                 "could not open the ceremony store at `{}`: {error}",
@@ -521,6 +522,23 @@ roles:
             .unwrap_err();
         assert_eq!(error, NOT_INTERACTIVE);
         assert!(!store.exists(), "a refused command must not create a store");
+        assert!(terminal.asked.borrow().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_approval_at_a_mistyped_path_creates_no_store() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = directory.path().join("typo.sqlite3");
+        let mut terminal = ScriptedTerminal {
+            interactive: true,
+            answer: true,
+            ..ScriptedTerminal::default()
+        };
+        let error = Box::pin(command(&store).run(&mut terminal))
+            .await
+            .unwrap_err();
+        assert!(error.contains("no store at"), "{error}");
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
         assert!(terminal.asked.borrow().is_empty());
     }
 

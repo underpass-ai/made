@@ -62,12 +62,14 @@ impl From<ArtifactStoreError> for ToolError {
         match error {
             ArtifactStoreError::Invalid(error) => error.into(),
             ArtifactStoreError::NotFound => Self::not_found(message),
-            ArtifactStoreError::UnexpectedOffset { .. }
-            | ArtifactStoreError::UploadCommitted
-            | ArtifactStoreError::UploadAborted
-            | ArtifactStoreError::IdempotencyConflict => Self::conflict(message),
+            ArtifactStoreError::UnexpectedOffset { .. } => Self::invalid_request(message),
             ArtifactStoreError::StorageUnavailable { detail: _ } => Self::unavailable(message),
-            ArtifactStoreError::ArtifactTooLarge { .. }
+            // An upload that is finished, abandoned or bound to other
+            // content stays that way: none of these is a lost race.
+            ArtifactStoreError::UploadCommitted
+            | ArtifactStoreError::UploadAborted
+            | ArtifactStoreError::IdempotencyConflict
+            | ArtifactStoreError::ArtifactTooLarge { .. }
             | ArtifactStoreError::ChunkTooLarge { .. }
             | ArtifactStoreError::ChunkDigestMismatch
             | ArtifactStoreError::Incomplete { .. }

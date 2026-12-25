@@ -39,6 +39,7 @@ mod authorization_entry;
 mod embedded_authorized_composition;
 #[cfg(feature = "embedded")]
 mod embedded_step_continuation;
+mod raw_line;
 
 #[cfg(feature = "embedded")]
 const AUTH_POLICY_ID_ENV: &str = "MADE_AUTH_POLICY_ID";
@@ -340,6 +341,7 @@ impl MadeMcpServer {
                 )
             }),
             Some("notifications/initialized") => None,
+            Some("ping") => id.map(|id| jsonrpc_result(id, serde_json::json!({}))),
             Some("tools/list") => {
                 id.map(|id| jsonrpc_result(id, tools_list_result(|name| self.serves(name))))
             }
@@ -627,6 +629,24 @@ mod tests {
         let server = MadeMcpServer::fixture();
         assert!(server
             .handle_json_line(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+            .await
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn ping_answers_a_request_with_an_empty_result() {
+        let server = MadeMcpServer::fixture();
+        let response = server
+            .handle_json_line(r#"{"jsonrpc":"2.0","id":"p-1","method":"ping"}"#)
+            .await
+            .expect("ping must return a response");
+        let parsed: Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(
+            parsed,
+            serde_json::json!({"jsonrpc": "2.0", "id": "p-1", "result": {}})
+        );
+        assert!(server
+            .handle_json_line(r#"{"jsonrpc":"2.0","method":"ping"}"#)
             .await
             .is_none());
     }

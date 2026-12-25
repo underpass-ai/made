@@ -52,6 +52,7 @@ pub async fn export(
     let signer = Ed25519EvidenceSigner::from_seed_file(key_path)
         .map_err(|error| format!("could not use the key at `{}`: {error}", key_path.display()))?;
     let public_key_hex = signer.public_key_hex();
+    crate::existing_store::require_existing_store(store)?;
     let made = EmbeddedMade::open(store)
         .map_err(|error| format!("could not open the store at `{}`: {error}", store.display()))?;
     let bundle = made
@@ -223,6 +224,21 @@ roles:
             assert_ne!(response["result"]["isError"], true, "{response}");
         }
         server
+    }
+
+    #[tokio::test]
+    async fn an_export_from_a_mistyped_path_creates_no_store() {
+        let directory = tempfile::tempdir().unwrap();
+        let key = directory.path().join("evidence.key");
+        keygen(&key).unwrap();
+        let typo = directory.path().join("typo.sqlite3");
+        let out = directory.path().join("out.json");
+
+        let error = export(&typo, "export-1", &key, &out).await.unwrap_err();
+
+        assert!(error.contains("no store at"), "{error}");
+        let left = std::fs::read_dir(directory.path()).unwrap().count();
+        assert_eq!(left, 1, "only the key is there");
     }
 
     #[tokio::test]
