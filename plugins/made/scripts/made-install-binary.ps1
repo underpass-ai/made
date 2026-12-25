@@ -47,14 +47,17 @@ try {
     }
 
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-    $Staged = Join-Path $InstallDir (".made-mcp.exe.tmp." + $PID)
+    $Staged = Join-Path $InstallDir (".made-mcp.tmp." + $PID + ".exe")
     Copy-Item $Download $Staged -Force
-    Move-Item $Staged $Binary -Force
 
-    $InstalledVersion = (& $Binary --version 2>$null) -replace '^made-mcp ([^ ]+).*$', '$1'
+    # Run it before it replaces a working one.
+    $InstalledVersion = (& $Staged --version 2>$null) -replace '^made-mcp ([^ ]+).*$', '$1'
     if ($InstalledVersion -ne $Version) {
-        throw "MADE setup: installed binary reports '$InstalledVersion', expected '$Version'"
+        $StagedExit = $LASTEXITCODE
+        Remove-Item -Force $Staged -ErrorAction SilentlyContinue
+        throw "MADE setup: downloaded binary reports '$InstalledVersion' (exit $StagedExit), expected '$Version'"
     }
+    Move-Item $Staged $Binary -Force
     Write-Output "MADE setup: installed and verified made-mcp $Version at $Binary"
 }
 finally {

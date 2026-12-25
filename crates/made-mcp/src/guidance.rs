@@ -11,6 +11,8 @@ use std::fmt::Write as _;
 
 use serde_json::{json, Map, Value};
 
+use crate::authorization_channel::GRANT_SCRIPT;
+use crate::human_approval_source::TERMINAL_APPROVAL_SCRIPT;
 use crate::mcp_server_identity::McpServerIdentity;
 use crate::protocol::{
     available_tool_catalog, design_pattern_catalog, ADOPT_EXECUTION_RECEIPT_TOOL,
@@ -41,6 +43,10 @@ use workflow_catalog::available_workflows;
 const SCHEMA_VERSION: &str = "1.0";
 
 /// Describe exactly the tools executable through the active server.
+///
+/// Each tool is named and described, never schematised: the host already
+/// holds every input schema from `tools/list`, and repeating them here
+/// made this answer larger than many hosts accept from one tool call.
 pub(crate) fn discovery_result(
     identity: McpServerIdentity,
     backend: &str,
@@ -71,7 +77,6 @@ pub(crate) fn discovery_result(
             json!({
                 "name": name,
                 "description": tool["description"],
-                "input_schema": tool["inputSchema"],
                 "report_generator": name == GENERATE_CEREMONY_REPORT_TOOL,
             })
         })
@@ -90,7 +95,7 @@ pub(crate) fn discovery_result(
         Vec::new()
     };
     let design_patterns = if names.contains(DESIGN_CEREMONY_TOOL) {
-        design_pattern_catalog()
+        design_pattern_summaries()
     } else {
         Vec::new()
     };
@@ -117,7 +122,20 @@ pub(crate) fn discovery_result(
             "audiences": ["user", "agent"],
         },
         "tools": tools,
+        "tool_schemas": "tools/list",
     }))
+}
+
+/// The shipped patterns without their YAML: a host reads discovery on
+/// every fresh session, and the fragments are most of its weight.
+fn design_pattern_summaries() -> Vec<Value> {
+    let mut patterns = design_pattern_catalog();
+    for pattern in &mut patterns {
+        if let Some(entry) = pattern.as_object_mut() {
+            entry.remove("definition_fragment_yaml");
+        }
+    }
+    patterns
 }
 
 /// Render help for a person or for an autonomous host/agent.
@@ -164,11 +182,11 @@ fn capability_groups(names: &BTreeSet<String>) -> Vec<Value> {
 
 fn user_help(workflows: &[Value], names: &BTreeSet<String>) -> Value {
     let mut start_here = vec![
-        "Describe the outcome, participants, stages, and any decision that must remain human.",
-        "Ask to inspect capabilities when you are unsure which plugin build or backend is active.",
-        "When a session waits on your approval and the server records approvals from the terminal, run the plugin's scripts/made-approve.sh yourself; the agent cannot record that decision for you.",
-        "When a tool is refused for lack of a grant, decide what the host may do from your own terminal: the plugin's scripts/made-grant.sh --profile core allows the ordinary route, --actions <name> one action; the agent cannot grant itself.",
-        "A ceremony's journal can leave the store as a signed evidence bundle (made-mcp export-evidence) that anyone verifies with the file and your public key.",
+        "Describe the outcome, participants, stages, and any decision that must remain human.".to_owned(),
+        "Ask to inspect capabilities when you are unsure which plugin build or backend is active.".to_owned(),
+        format!("When a session waits on your approval and the server records approvals from the terminal, run the plugin's {TERMINAL_APPROVAL_SCRIPT} yourself; the agent cannot record that decision for you."),
+        format!("When a tool is refused for lack of a grant, decide what the host may do from your own terminal: the plugin's {GRANT_SCRIPT} --profile core allows the ordinary route, --actions <name> one action; the agent cannot grant itself."),
+        "A ceremony's journal can leave the store as a signed evidence bundle (made-mcp export-evidence) that anyone verifies with the file and your public key.".to_owned(),
     ];
     let mut examples = vec![json!({
         "request": "What can this installed made do?",
@@ -182,7 +200,7 @@ fn user_help(workflows: &[Value], names: &BTreeSet<String>) -> Value {
     }
     if names.contains(DESIGN_AGENTIC_SYSTEM_TOOL) {
         start_here.push(
-            "A system composes published ceremonies by pin; publish the ceremonies first, then compose them.",
+            "A system composes published ceremonies by pin; publish the ceremonies first, then compose them.".to_owned(),
         );
         examples.push(json!({
             "request": "Describe how our delivery team, its reviewer and its approver work together across three ceremonies.",
@@ -192,7 +210,7 @@ fn user_help(workflows: &[Value], names: &BTreeSet<String>) -> Value {
     }
     if names.contains(GENERATE_CEREMONY_REPORT_TOOL) {
         start_here.push(
-            "Ask for a report by ceremony id; made returns Markdown but does not choose a file path for you.",
+            "Ask for a report by ceremony id; made returns Markdown but does not choose a file path for you.".to_owned(),
         );
         examples.push(json!({
             "request": "Generate a report for ceremonies session-17 and session-18.",
@@ -521,9 +539,15 @@ mod tests {
             "structuredContent.report_markdown"
         );
         assert_eq!(result["design_patterns"][0]["id"], "roundtable_fixed_order");
-        assert!(result["design_patterns"][0]["definition_fragment_yaml"]
-            .as_str()
-            .is_some_and(|yaml| yaml.contains("name: \"roundtable_fixed_order\"")));
+        // Schemas and pattern YAML are read from `tools/list`, not repeated.
+        assert_eq!(result["tool_schemas"], "tools/list");
+        assert!(tools.iter().all(|tool| tool.get("input_schema").is_none()));
+        assert!(result["design_patterns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|pattern| pattern.get("definition_fragment_yaml").is_none()
+                && pattern["description"].is_string()));
     }
 
     /// Discovery advertises what the active backend can run, and

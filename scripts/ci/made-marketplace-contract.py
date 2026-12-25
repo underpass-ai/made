@@ -58,6 +58,25 @@ def expected_assets(version: str) -> list[str]:
     return sorted(assets)
 
 
+# Install instructions follow the `marketplace` branch and the latest release.
+# A version written into them is right for one release and then sends every new
+# user to an old one, whose commands the rest of the page does not describe.
+INSTALL_GUIDES = (
+    "README.md",
+    "docs/index.md",
+    "docs/embedded/README.md",
+    "docs/plugins/README.md",
+    "plugins/made/README.md",
+)
+PINNED_INSTALL = re.compile(
+    r"(?:underpass-ai/made@v|--ref v|--version |releases/(?:tag|download)/v)[0-9]"
+)
+
+
+def pinned_installs(text: str) -> list[str]:
+    return [line.strip() for line in text.splitlines() if PINNED_INSTALL.search(line)]
+
+
 def git_output(*args: str) -> str | None:
     result = subprocess.run(
         ["git", *args],
@@ -171,6 +190,10 @@ def verify(require_release_tag: bool = False) -> str:
     required = [
         "plugins/made/scripts/made-install-binary.sh",
         "plugins/made/scripts/made-install-binary.ps1",
+        "plugins/made/scripts/made-grant.cmd",
+        "plugins/made/scripts/made-approve.cmd",
+        "plugins/made/scripts/made-export-evidence.cmd",
+        "plugins/made/scripts/made-terminal-command.ps1",
         "plugins/made/skills/made-setup/SKILL.md",
         "plugins/made/claude/commands/setup.md",
     ]
@@ -210,6 +233,11 @@ def verify(require_release_tag: bool = False) -> str:
         "resolve the plugin root"
     ):
         fail("made-setup must refresh the marketplace before resolving the cached plugin root")
+
+    for relative in INSTALL_GUIDES:
+        pinned = pinned_installs((ROOT / relative).read_text())
+        if pinned:
+            fail(f"{relative} pins an install to one release: {pinned[0]}")
 
     package_text = (ROOT / "scripts/plugin/package-made-plugin.sh").read_text()
     posix_setup = (ROOT / required[0]).read_text()
@@ -268,6 +296,20 @@ def self_test() -> None:
             "bash": r"C:\Windows\System32\bash.exe",
         }.get
         assert bash_executable("nt", lookup) == str(git_bash)
+
+    for pinned in (
+        "codex plugin marketplace add underpass-ai/made --ref v0.10.0",
+        "/plugin marketplace add underpass-ai/made@v0.10.0",
+        "cargo install made-mcp --version 0.10.0 --locked",
+        "https://github.com/underpass-ai/made/releases/tag/v0.10.0",
+    ):
+        assert pinned_installs(pinned) == [pinned], pinned
+    for followed in (
+        "codex plugin marketplace add underpass-ai/made --ref marketplace",
+        "`underpass-ai/made@vX.Y.Z` in Claude Code",
+        "made-mcp --version",
+    ):
+        assert not pinned_installs(followed), followed
 
     # Both sparse-index readers must consume the whole response even when the
     # requested version is the first row. Otherwise their upstream curl can

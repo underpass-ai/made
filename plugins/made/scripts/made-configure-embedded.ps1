@@ -126,6 +126,15 @@ if ($LASTEXITCODE -ne 0) {
     throw "MADE setup: authorization bootstrap failed for the selected store; the private configuration was not replaced."
 }
 
+# One signing key per store, created once and never replaced by setup: an
+# export is only evidence if the key that signed it stays the same key. The
+# file inherits the owner+SYSTEM access list set on the directory above.
+$EvidenceKey = Join-Path $ConfigRoot "$Digest.evidence-key"
+if (-not (Test-Path -LiteralPath $EvidenceKey -PathType Leaf)) {
+    & $Binary keygen $EvidenceKey | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "MADE setup: the evidence signing key could not be created at $EvidenceKey." }
+}
+
 # The package defaults to the POSIX launcher. Native setup owns this
 # host-specific rewrite so both hosts keep the same single registration.
 # Secrets stay in the owner-only per-store file and never enter the manifest.
@@ -146,3 +155,42 @@ Move-Item -LiteralPath $ManifestTemporary -Destination $McpManifest -Force
 Write-Output "MADE setup: embedded store configured and authorization bootstrap completed."
 Write-Output "MADE setup: persistent search cursor configured (key redacted)."
 Write-Output "MADE setup: native launcher registered once for Codex and Claude."
+
+$PublicKey = & $Binary public-key $EvidenceKey
+if ($LASTEXITCODE -ne 0) { $PublicKey = "(unreadable; repair the key file)" }
+Write-Output "MADE setup: evidence signing key at $EvidenceKey (owner-readable only)."
+Write-Output "MADE setup: evidence public key $PublicKey; give it to whoever verifies your exports."
+
+# Bootstrap grants nothing. What the host may do is the person's decision,
+# taken at their terminal and never by the agent's session, so setup says what
+# the host holds right now and how to change it rather than granting anything.
+$CallerPolicy = $env:MADE_AUTH_POLICY_ID
+$CallerHost = $env:MADE_AUTH_TRUSTED_HOST_ID
+try {
+    $env:MADE_AUTH_POLICY_ID = $Policy
+    $env:MADE_AUTH_TRUSTED_HOST_ID = $TrustedHost
+    $GrantState = @(& $Binary grant $Store --show)
+    $GrantStatus = $LASTEXITCODE
+} finally {
+    $env:MADE_AUTH_POLICY_ID = $CallerPolicy
+    $env:MADE_AUTH_TRUSTED_HOST_ID = $CallerHost
+}
+if ($GrantStatus -eq 0) {
+    foreach ($line in $GrantState) {
+        # The binary's own hint names the raw command; the plugin has a wrapper.
+        if ($line -notlike "Grant the ordinary route with:*") { Write-Output "MADE setup: $line" }
+    }
+    if (($GrantState -join "`n") -like "*no business action*") {
+        Write-Output "MADE setup: the host holds no grant yet; allow the ordinary route from your own terminal:"
+        # Bare, the path runs from cmd and PowerShell; with a space in it, each
+        # needs its own quoting, and this is PowerShell's.
+        $GrantCommand = Join-Path $PSScriptRoot "made-grant.cmd"
+        if ($GrantCommand -match '\s') { $GrantCommand = "& `"$GrantCommand`"" }
+        Write-Output "MADE setup:   $GrantCommand --profile core"
+    }
+} else {
+    Write-Output "MADE setup: could not read the host's grants; the store and policy were bootstrapped."
+}
+Write-Output "MADE setup: human approvals run from your terminal: scripts\made-approve.cmd --ceremony <id> --guard <name> --role <role>"
+Write-Output "MADE setup: the MCP server lists the core tool profile; set MADE_MCP_TOOL_PROFILE=full in the host launch environment for every tool."
+exit 0

@@ -2,7 +2,9 @@
 
 Start by asking the running MCP server for `tools/list`. Then call
 `made_discover_capabilities` for its backend, version, capability groups and
-artifact generators. `made_get_help` returns guidance for `user` or `agent`.
+artifact generators. It names and describes each tool; the input schemas, and
+the design patterns' YAML in `made_design_ceremony`'s, are only in `tools/list`.
+`made_get_help` returns guidance for `user` or `agent`.
 These two MCP-owned tools have no corresponding gRPC RPC.
 
 Discovery also carries three facts about the process that answered

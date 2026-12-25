@@ -4,32 +4,37 @@ The plugin installs three workflows: setup, ceremony design and ceremony
 execution. It declares one local MCP server. It does not create agent workers;
 the host executes the procedure through its existing capabilities.
 
-## Install 0.10.0
+## Install
 
-The [0.10.0 release](https://github.com/underpass-ai/made/releases/tag/v0.10.0)
-contains checksummed binaries and plugin bundles. Pin the catalogue to that
-tag for a release-matched install.
+The `marketplace` branch advances to a release only after its checksummed
+binaries and plugin bundles are public, and setup installs the executable that
+matches the plugin's version.
 
 Codex:
 
 ```bash
-codex plugin marketplace add underpass-ai/made --ref v0.10.0
+codex plugin marketplace add underpass-ai/made --ref marketplace
 codex plugin add made@made
 ```
 
 Claude Code:
 
 ```text
-/plugin marketplace add underpass-ai/made@v0.10.0
+/plugin marketplace add underpass-ai/made@marketplace
 /plugin install made@made
 /made:setup
 ```
+
+To stay on one release, use its tag instead of `marketplace`: `--ref vX.Y.Z`
+in Codex, `underpass-ai/made@vX.Y.Z` in Claude Code, with a tag from the
+[releases page](https://github.com/underpass-ai/made/releases). These guides
+follow the latest release; an older one may lack what they describe.
 
 Run `made-setup` in Codex (or `/made:setup` in Claude Code), then start a new
 task. The [manual MCP route](../embedded/README.md) is also available with a
 checksummed binary or the matching Cargo release.
 
-### Existing installations and the rolling catalogue
+### Existing installations
 
 Inspect the registered source and available version before updating:
 
@@ -39,18 +44,16 @@ codex plugin marketplace upgrade made
 codex plugin list --marketplace made --available --json
 ```
 
-As of 2026-10-24, the remote `marketplace` branch serves **0.10.0**. A
-registration on that branch reaches 0.10.0 by refreshing it: run the upgrade
-above, reinstall `made@made`, rerun setup and start a new task. A registration
-pinned to an older tag, such as `v0.9.0`, stays there; replace its source with
-`v0.10.0` or `marketplace` using the host's marketplace management, or use
-[manual MCP setup](../embedded/README.md). Keep the same SQLite path and one
+A registration on the `marketplace` branch reaches the latest release by
+refreshing it: run the upgrade above, reinstall `made@made`, rerun setup and
+start a new task. In Claude Code, refresh with
+`/plugin marketplace update made`. A registration pinned to a tag stays there;
+replace its source with a newer tag or `marketplace` using the host's
+marketplace management, or use [manual MCP setup](../embedded/README.md). Keep the same SQLite path and one
 active MADE server. An existing `made` catalogue must be replaced before
 adding a different source under that name.
 
-A tag-pinned catalogue stays at that release until its source is changed.
-The rolling `--ref marketplace` route can track later releases after their
-assets publish and the branch advances. An installed cache, a source manifest
+An installed cache, a source manifest
 and a running MCP process can have different versions: verify discovery in a
 new task after installing and running setup.
 
@@ -85,8 +88,10 @@ later release installation.
 
 For a published release, setup runs `scripts/made-install-binary.sh` on Linux/macOS or its PowerShell
 counterpart on native Windows. It selects a supported target, downloads the
-manifest-matched executable and checksum, verifies SHA-256 and installs
-atomically in the plugin's ignored `bin/` directory. Cargo is not required.
+manifest-matched executable and checksum, verifies SHA-256, runs it once and
+installs atomically in the plugin's ignored `bin/` directory. A download that
+cannot start on this system is reported with the loader's own message and
+leaves the installed executable in place. Cargo is not required.
 
 The same setup flow then runs `scripts/made-configure-embedded.sh` (or
 `made-configure-embedded.ps1` on native Windows). It creates one owner-only,
@@ -133,8 +138,8 @@ environment does not, and the setup receipt says so:
 - `MADE_MCP_TOOL_PROFILE=core`: the server lists the twenty-four tools of the
   ordinary route (discover, design, publish, start, claim, complete,
   transition, pause, resume, cancel, approve, defer, read, verify, transcript,
-  report). The full catalog is 209 KB of schemas on 0.10.0, which a host
-  loads before the first question. `made_discover_capabilities` names the
+  report). The full catalog is over 200 KB of schemas, which a host loads
+  before the first question. `made_discover_capabilities` names the
   hidden groups; set `MADE_MCP_TOOL_PROFILE=full` or
   `core+integrator_loop+ceremony_participation` (any capability group ids)
   in the registration's environment and start a new task.
@@ -160,6 +165,11 @@ ordinary route from your own terminal, once per store:
 <plugin-root>/scripts/made-grant.sh --actions design_ceremony,publish_ceremony_definition
 <plugin-root>/scripts/made-grant.sh --show
 ```
+
+On native Windows run `made-grant.cmd`, `made-approve.cmd` and
+`made-export-evidence.cmd` from the same directory, in `cmd` or PowerShell, with
+the same options. In PowerShell, quote a list: `--actions "a,b"`. These `.cmd`
+commands come after 0.12.1.
 
 The command shows the twenty-two actions, asks, and seals the grant with you
 as its issuer; a running session sees it on its next call. A refused call

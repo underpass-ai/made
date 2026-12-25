@@ -3,10 +3,10 @@
 ![MADE — Your business. Your agents. Your architecture. — by Underpass](assets/made-cuatro-voces.png)
 
 MADE coordinates ceremonies; the host does the work. Start at the
-[repository README](../README.md), then choose a route. These guides target
-**0.10.0**; check the installed runtime version through discovery. The
-[installation guide](plugins/README.md) distinguishes the release tag from the
-rolling marketplace.
+[repository README](../README.md), then choose a route. These guides follow the
+latest release and name the version a newer behavior needs; check the installed
+runtime version through discovery. The [installation guide](plugins/README.md)
+distinguishes the rolling marketplace from a pinned release.
 
 | Task | Guide |
 |:--|:--|

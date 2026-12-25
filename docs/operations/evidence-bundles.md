@@ -46,6 +46,7 @@ file aside, and tell your verifiers the new public key.
 
 ```bash
 plugins/made/scripts/made-export-evidence.sh --ceremony pr-1 --out pr-1.evidence.json
+# native Windows: plugins\made\scripts\made-export-evidence.cmd, same options
 # or, without the plugin:
 made-mcp export-evidence /path/to/ceremonies.sqlite3 --ceremony pr-1 \
   --key /path/to/evidence.key --out pr-1.evidence.json

@@ -24,8 +24,13 @@ pub const HUMAN_APPROVAL_SOURCE_ENV: &str = "MADE_HUMAN_APPROVAL_SOURCE";
 pub const TERMINAL_APPROVAL_COMMAND: &str =
     "made-mcp approve-guard <store> --ceremony <id> --guard <name> --role <role> [--reason <text>]";
 
-/// The plugin wrapper that fills in the store and the policy for them.
-pub const TERMINAL_APPROVAL_SCRIPT: &str = "scripts/made-approve.sh";
+/// The plugin wrapper that fills in the store and the policy for them, as
+/// this platform runs it.
+pub const TERMINAL_APPROVAL_SCRIPT: &str = if cfg!(windows) {
+    "scripts/made-approve.cmd"
+} else {
+    "scripts/made-approve.sh"
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HumanApprovalSource {
