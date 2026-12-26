@@ -1,5 +1,5 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/made-emblem-dark.svg"><img src="docs/assets/made-emblem-light.svg" width="804" alt="MADE"></picture></p>
-<p align="center"><strong>A verifiable record, and a real human gate, for work done by agents · by Underpass</strong></p>
+<p align="center"><strong>A verifiable record, and a real human gate, for work done by agents</strong></p>
 
 MADE does not run your agents. Claude Code, Codex or your own workers do the
 work. MADE decides who may act next, records every accepted result in a
@@ -43,11 +43,11 @@ and list the full catalog. See [0.11.0](CHANGELOG.md#0110--2026-11-18).
 
 ## Start locally
 
-These guides describe **0.10.0**. Install the plugin from the published tag
+These guides describe **0.12.1**. Install the plugin from the published tag
 so its skills, setup scripts and executable use the same release:
 
 ```bash
-codex plugin marketplace add underpass-ai/made --ref v0.10.0
+codex plugin marketplace add underpass-ai/made --ref v0.12.1
 codex plugin add made@made
 ```
 
@@ -55,7 +55,7 @@ Run `made-setup`, then start a new task. Setup downloads and verifies the
 release binary, configures authorization and a persistent search cursor key,
 and bootstraps the local SQLite store. Cargo is not required. The
 [plugin guide](docs/plugins/README.md) covers Claude Code, Windows and updates.
-The rolling `marketplace` branch also serves 0.10.0, so an existing
+The rolling `marketplace` branch also serves 0.12.1, so an existing
 registration on that branch updates by refreshing it.
 
 Bootstrap grants nothing: the agent's session holds no authority until you
@@ -73,14 +73,14 @@ than a bare decision id.
 For manual MCP registration, install the matching binary:
 
 ```bash
-cargo install made-mcp --version 0.10.0 --locked
+cargo install made-mcp --version 0.12.1 --locked
 made-mcp --version
 ```
 
 Then follow the [local setup guide](docs/embedded/README.md#register-mcp)
 to bootstrap authorization and register the command with all required
 configuration. Checksummed
-[release binaries](https://github.com/underpass-ai/made/releases/tag/v0.10.0)
+[release binaries](https://github.com/underpass-ai/made/releases/tag/v0.12.1)
 avoid the Rust toolchain. To embed the engine in Rust, start with the
 [complete library example](docs/embedded/rust.md).
 

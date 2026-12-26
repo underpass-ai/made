@@ -22,17 +22,17 @@ Four things the bundle does by default (since 0.11.0):
 
 ## Install the current stable release
 
-The [0.12.0 release](https://github.com/underpass-ai/made/releases/tag/v0.12.0)
-is published, and the rolling `marketplace` branch also serves 0.12.0. Pin the
+The [0.12.1 release](https://github.com/underpass-ai/made/releases/tag/v0.12.1)
+is published, and the rolling `marketplace` branch also serves 0.12.1. Pin the
 tag to keep the plugin and executable matched until you change its source.
 
 ```bash
-codex plugin marketplace add underpass-ai/made --ref v0.12.0
+codex plugin marketplace add underpass-ai/made --ref v0.12.1
 codex plugin add made@made
 ```
 
 ```text
-/plugin marketplace add underpass-ai/made@v0.12.0
+/plugin marketplace add underpass-ai/made@v0.12.1
 /plugin install made@made
 /made:setup
 ```
