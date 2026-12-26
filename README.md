@@ -1,5 +1,5 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/made-emblem-dark.svg"><img src="docs/assets/made-emblem-light.svg" width="804" alt="MADE"></picture></p>
-<p align="center"><strong>A verifiable record, and a real human gate, for work done by agents · by Underpass</strong></p>
+<p align="center"><strong>A verifiable record, and a real human gate, for work done by agents</strong></p>
 
 MADE does not run your agents. Claude Code, Codex or your own workers do the
 work. MADE decides who may act next, records every accepted result in a
