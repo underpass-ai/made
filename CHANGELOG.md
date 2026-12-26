@@ -11,6 +11,8 @@ even though the new catalogue identity is `made`.
 
 ### Fixed
 
+- The README and the installation guides install 0.12.1. They still named
+  0.10.0, and the plugin's README 0.12.0.
 - A ceremony that was paused and resumed now ends when it completes. It
   stayed `running` with no `ended_at`, so its integrator kept waiting, it
   still accepted a pause or a cancel, and a deadline could mark it as
